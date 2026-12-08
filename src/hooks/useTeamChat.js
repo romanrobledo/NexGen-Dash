@@ -8,7 +8,7 @@ import {
 /**
  * Hooks for the Team Chat page.
  *
- * Both hooks subscribe to Supabase Realtime on chat_messages. The RLS
+ * Both hooks subscribe to Supabase Realtime on team_chat_messages. The RLS
  * policies on that table filter the stream to only rooms the current
  * user belongs to, so there's no extra client-side scoping needed.
  */
@@ -16,7 +16,7 @@ import {
 // ── Rooms list ───────────────────────────────────────────────────────────────
 /**
  * Every room the current user is in, polled on mount and refreshed by a
- * Realtime subscription on chat_messages (new INSERT anywhere → refetch
+ * Realtime subscription on team_chat_messages (new INSERT anywhere → refetch
  * so last_message + unread_count stay current). Refetch is debounced to
  * 500ms so a burst of inserts doesn't thrash the list.
  */
@@ -43,20 +43,20 @@ export function useTeamChatRooms() {
 
   useEffect(() => { refetch() }, [refetch])
 
-  // Subscribe to INSERTs on chat_messages so the list reorders + unread
+  // Subscribe to INSERTs on team_chat_messages so the list reorders + unread
   // badges update in real time. Any INSERT the client receives has
   // already passed RLS, so no extra filter is needed.
   useEffect(() => {
     const ch = supabase
       .channel('team-chat-rooms-feed')
       .on('postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+          { event: 'INSERT', schema: 'public', table: 'team_chat_messages' },
           debouncedRefetch)
       .on('postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'chat_rooms' },
+          { event: 'INSERT', schema: 'public', table: 'team_chat_rooms' },
           debouncedRefetch)
       .on('postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'chat_room_members' },
+          { event: 'INSERT', schema: 'public', table: 'team_chat_room_members' },
           debouncedRefetch)
       .subscribe()
     return () => { supabase.removeChannel(ch) }
@@ -107,16 +107,16 @@ export function useTeamChatMessages(roomId) {
     const ch = supabase
       .channel(`team-chat-room-${roomId}`)
       .on('postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `room_id=eq.${roomId}` },
+          { event: 'INSERT', schema: 'public', table: 'team_chat_messages', filter: `room_id=eq.${roomId}` },
           async (payload) => {
             // Fetch the full row with sender join — the raw payload lacks
             // the embedded staff row. Cheaper than re-fetching all
             // messages when a single row arrives.
             const { data } = await supabase
-              .from('chat_messages')
+              .from('team_chat_messages')
               .select(`
                 id, room_id, sender_id, body, attachments, created_at, edited_at, deleted_at,
-                sender:staff!chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+                sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
               `)
               .eq('id', payload.new.id)
               .single()

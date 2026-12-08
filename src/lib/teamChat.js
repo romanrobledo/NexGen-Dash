@@ -27,11 +27,11 @@ export async function listMyRooms() {
   // select follows the FK, so each row carries its room + the current
   // member's last_read_at.
   const { data: memberships, error } = await supabase
-    .from('chat_room_members')
+    .from('team_chat_room_members')
     .select(`
       last_read_at,
       muted,
-      room:chat_rooms!inner (
+      room:team_chat_rooms!inner (
         id, kind, name, dm_key, created_by, created_at, archived_at
       )
     `)
@@ -47,7 +47,7 @@ export async function listMyRooms() {
   // created_at). For small N of rooms a single select is fine; we sort +
   // dedupe client-side.
   const { data: recent } = await supabase
-    .from('chat_messages')
+    .from('team_chat_messages')
     .select('id, room_id, body, created_at, sender_id')
     .in('room_id', roomIds)
     .is('deleted_at', null)
@@ -71,7 +71,7 @@ export async function listMyRooms() {
   const unreadByRoom = {}
   await Promise.all(rooms.map(async r => {
     const { count } = await supabase
-      .from('chat_messages')
+      .from('team_chat_messages')
       .select('id', { count: 'exact', head: true })
       .eq('room_id', r.id)
       .is('deleted_at', null)
@@ -86,7 +86,7 @@ export async function listMyRooms() {
   const counterparts = {}
   if (dmRooms.length > 0) {
     const { data: otherMembers } = await supabase
-      .from('chat_room_members')
+      .from('team_chat_room_members')
       .select(`
         room_id,
         staff:staff!inner (id, first_name, last_name, full_name)
@@ -117,10 +117,10 @@ export async function listMyRooms() {
  */
 export async function listMessages(roomId, { limit = 100, before = null } = {}) {
   let q = supabase
-    .from('chat_messages')
+    .from('team_chat_messages')
     .select(`
       id, room_id, sender_id, body, attachments, created_at, edited_at, deleted_at,
-      sender:staff!chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+      sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
     `)
     .eq('room_id', roomId)
     .order('created_at', { ascending: false })
@@ -181,7 +181,7 @@ export async function listChatableStaff() {
  */
 export async function listRoomMembers(roomId) {
   const { data, error } = await supabase
-    .from('chat_room_members')
+    .from('team_chat_room_members')
     .select(`
       staff:staff!inner (id, first_name, last_name, full_name)
     `)
@@ -196,8 +196,8 @@ export async function listRoomMembers(roomId) {
  */
 export async function getUnreadMentionCount() {
   // "Unread" = mention whose message was sent after my last_read_at in
-  // that room. Needs a join — one select against chat_mentions with
-  // chat_messages embedded, then client-side filter.
+  // that room. Needs a join — one select against team_chat_mentions with
+  // team_chat_messages embedded, then client-side filter.
   const { data: me } = await supabase
     .from('staff')
     .select('id')
@@ -206,9 +206,9 @@ export async function getUnreadMentionCount() {
   if (!me) return 0
 
   const { data, error } = await supabase
-    .from('chat_mentions')
+    .from('team_chat_mentions')
     .select(`
-      message:chat_messages!inner (room_id, created_at, sender_id)
+      message:team_chat_messages!inner (room_id, created_at, sender_id)
     `)
     .eq('mentioned_staff_id', me.id)
     .limit(100)
@@ -220,7 +220,7 @@ export async function getUnreadMentionCount() {
   // Map room_id → my last_read_at for those rooms.
   const roomIds = Array.from(new Set(rows.map(r => r.message.room_id)))
   const { data: memberships } = await supabase
-    .from('chat_room_members')
+    .from('team_chat_room_members')
     .select('room_id, last_read_at')
     .eq('staff_id', me.id)
     .in('room_id', roomIds)

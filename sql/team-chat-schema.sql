@@ -6,12 +6,16 @@
 -- (CREATE TABLE IF NOT EXISTS + the partial-run guard at the top), so a
 -- safely-aborted earlier run can be re-executed without hand-editing.
 --
--- Tables:
---   chat_rooms         — one row per channel or DM
---   chat_room_members  — room ↔ staff membership + per-member last_read_at
---   chat_messages      — one row per sent message (soft delete, edit history)
---   chat_mentions      — @mention index: "which staff was mentioned in which
---                        message" → drives the global unread-mentions badge
+-- Tables (all `team_chat_*` — NOT `chat_*` — because the AI Chat feature
+-- already owns `chat_sessions` + `chat_messages` via
+-- supabase/migrations/phase1_ai_operational.sql, and CREATE TABLE
+-- IF NOT EXISTS silently skips when a name is taken. Kept the prefix
+-- explicit so re-runs can never collide.)
+--   team_chat_rooms         — one row per channel or DM
+--   team_chat_room_members  — room ↔ staff membership + per-member last_read_at
+--   team_chat_messages      — one row per sent message (soft delete, edit history)
+--   team_chat_mentions      — @mention index: "which staff was mentioned in which
+--                             message" → drives the global unread-mentions badge
 --
 -- Identity: everything keys on public.staff(id). RLS predicates look up the
 -- current staff row via (SELECT id FROM staff WHERE auth_user_id = auth.uid()).
@@ -24,23 +28,23 @@
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables
-             WHERE table_schema = 'public' AND table_name = 'chat_rooms')
+             WHERE table_schema = 'public' AND table_name = 'team_chat_rooms')
      AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-                     WHERE table_schema = 'public' AND table_name = 'chat_rooms'
+                     WHERE table_schema = 'public' AND table_name = 'team_chat_rooms'
                        AND column_name = 'kind')
   THEN
-    RAISE EXCEPTION 'chat_rooms exists without `kind` column — drop it first (DROP TABLE public.chat_rooms CASCADE;) if empty, or add the column manually, then re-run.';
+    RAISE EXCEPTION 'team_chat_rooms exists without `kind` column — drop it first (DROP TABLE public.team_chat_rooms CASCADE;) if empty, or add the column manually, then re-run.';
   END IF;
 END$$;
 
--- ── chat_rooms ───────────────────────────────────────────────────────────────
+-- ── team_chat_rooms ───────────────────────────────────────────────────────────────
 -- Both channels and DMs live here. `kind` distinguishes them so one set of
 -- RLS policies + one message table covers both.
 --
 -- DM uniqueness: `dm_key` is `LEAST(a,b)||'-'||GREATEST(a,b)` so a pair of
 -- staff only ever gets ONE DM room. Enforced by a partial UNIQUE index below.
 -- Channels keep dm_key NULL and are identified by name + creator.
-CREATE TABLE IF NOT EXISTS public.chat_rooms (
+CREATE TABLE IF NOT EXISTS public.team_chat_rooms (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   kind        text        NOT NULL CHECK (kind IN ('dm', 'channel')),
   name        text,                             -- null for DMs
@@ -52,19 +56,19 @@ CREATE TABLE IF NOT EXISTS public.chat_rooms (
          (kind = 'dm'      AND dm_key IS NOT NULL))
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS chat_rooms_dm_key_unique
-  ON public.chat_rooms (dm_key)
+CREATE UNIQUE INDEX IF NOT EXISTS team_chat_rooms_dm_key_unique
+  ON public.team_chat_rooms (dm_key)
   WHERE kind = 'dm';
 
-CREATE INDEX IF NOT EXISTS chat_rooms_created_at_idx
-  ON public.chat_rooms (created_at DESC)
+CREATE INDEX IF NOT EXISTS team_chat_rooms_created_at_idx
+  ON public.team_chat_rooms (created_at DESC)
   WHERE archived_at IS NULL;
 
--- ── chat_room_members ────────────────────────────────────────────────────────
+-- ── team_chat_room_members ────────────────────────────────────────────────────────
 -- One row per (room, staff) pair. last_read_at drives the per-member unread
 -- count; muted silences notifications without leaving the room.
-CREATE TABLE IF NOT EXISTS public.chat_room_members (
-  room_id      uuid        NOT NULL REFERENCES public.chat_rooms(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS public.team_chat_room_members (
+  room_id      uuid        NOT NULL REFERENCES public.team_chat_rooms(id) ON DELETE CASCADE,
   staff_id     uuid        NOT NULL REFERENCES public.staff(id)      ON DELETE CASCADE,
   joined_at    timestamptz NOT NULL DEFAULT now(),
   last_read_at timestamptz NOT NULL DEFAULT now(),
@@ -72,16 +76,16 @@ CREATE TABLE IF NOT EXISTS public.chat_room_members (
   PRIMARY KEY (room_id, staff_id)
 );
 
-CREATE INDEX IF NOT EXISTS chat_room_members_staff_idx
-  ON public.chat_room_members (staff_id);
+CREATE INDEX IF NOT EXISTS team_chat_room_members_staff_idx
+  ON public.team_chat_room_members (staff_id);
 
--- ── chat_messages ────────────────────────────────────────────────────────────
+-- ── team_chat_messages ────────────────────────────────────────────────────────────
 -- Soft-delete via deleted_at + a `[deleted]` placeholder body so threads don't
 -- renumber or shift when someone redacts. `attachments` is forward-compat for
 -- Phase D (file uploads via Supabase Storage) — unused by the first-pass UI.
-CREATE TABLE IF NOT EXISTS public.chat_messages (
+CREATE TABLE IF NOT EXISTS public.team_chat_messages (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-  room_id     uuid        NOT NULL REFERENCES public.chat_rooms(id) ON DELETE CASCADE,
+  room_id     uuid        NOT NULL REFERENCES public.team_chat_rooms(id) ON DELETE CASCADE,
   sender_id   uuid        NOT NULL REFERENCES public.staff(id)      ON DELETE SET NULL,
   body        text        NOT NULL,
   attachments jsonb       NOT NULL DEFAULT '[]'::jsonb,
@@ -90,23 +94,23 @@ CREATE TABLE IF NOT EXISTS public.chat_messages (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS chat_messages_room_created_idx
-  ON public.chat_messages (room_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS team_chat_messages_room_created_idx
+  ON public.team_chat_messages (room_id, created_at DESC);
 
--- ── chat_mentions ────────────────────────────────────────────────────────────
+-- ── team_chat_mentions ────────────────────────────────────────────────────────────
 -- Populated by send_chat_message RPC when the body contains @mentions that
--- resolve to a room member. Separate from chat_messages because a message can
+-- resolve to a room member. Separate from team_chat_messages because a message can
 -- mention multiple people and we want cheap "any unread mentions for me?"
 -- queries without parsing bodies at read time.
-CREATE TABLE IF NOT EXISTS public.chat_mentions (
-  message_id          uuid        NOT NULL REFERENCES public.chat_messages(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS public.team_chat_mentions (
+  message_id          uuid        NOT NULL REFERENCES public.team_chat_messages(id) ON DELETE CASCADE,
   mentioned_staff_id  uuid        NOT NULL REFERENCES public.staff(id)         ON DELETE CASCADE,
   created_at          timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (message_id, mentioned_staff_id)
 );
 
-CREATE INDEX IF NOT EXISTS chat_mentions_staff_idx
-  ON public.chat_mentions (mentioned_staff_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS team_chat_mentions_staff_idx
+  ON public.team_chat_mentions (mentioned_staff_id, created_at DESC);
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -120,14 +124,14 @@ AS $$
 $$;
 
 -- Membership check — the one predicate every chat_* policy reuses. SECURITY
--- DEFINER so it bypasses chat_room_members' own RLS (which would otherwise
+-- DEFINER so it bypasses team_chat_room_members' own RLS (which would otherwise
 -- recurse through this function).
 CREATE OR REPLACE FUNCTION public.is_chat_room_member(p_room_id uuid)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
 AS $$
   SELECT EXISTS (
-    SELECT 1 FROM public.chat_room_members
+    SELECT 1 FROM public.team_chat_room_members
     WHERE room_id  = p_room_id
       AND staff_id = public.current_staff_id()
   )
@@ -142,66 +146,66 @@ AS $$ SELECT LEAST(a::text, b::text) || '|' || GREATEST(a::text, b::text) $$;
 
 -- ── RLS ──────────────────────────────────────────────────────────────────────
 
-ALTER TABLE public.chat_rooms        ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.chat_room_members ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.chat_messages     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.chat_mentions     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_chat_rooms        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_chat_room_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_chat_messages     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.team_chat_mentions     ENABLE ROW LEVEL SECURITY;
 
--- chat_rooms — members see rooms they belong to; any authenticated staff can
+-- team_chat_rooms — members see rooms they belong to; any authenticated staff can
 -- create a room (channel creation UI gates on `nav_team_chat_create_channel`
 -- in the frontend); creators can update their own rooms (rename/archive).
-DROP POLICY IF EXISTS chat_rooms_select ON public.chat_rooms;
-CREATE POLICY chat_rooms_select ON public.chat_rooms
+DROP POLICY IF EXISTS team_chat_rooms_select ON public.team_chat_rooms;
+CREATE POLICY team_chat_rooms_select ON public.team_chat_rooms
   FOR SELECT USING (public.is_chat_room_member(id));
 
-DROP POLICY IF EXISTS chat_rooms_insert ON public.chat_rooms;
-CREATE POLICY chat_rooms_insert ON public.chat_rooms
+DROP POLICY IF EXISTS team_chat_rooms_insert ON public.team_chat_rooms;
+CREATE POLICY team_chat_rooms_insert ON public.team_chat_rooms
   FOR INSERT WITH CHECK (public.current_staff_id() IS NOT NULL);
 
-DROP POLICY IF EXISTS chat_rooms_update ON public.chat_rooms;
-CREATE POLICY chat_rooms_update ON public.chat_rooms
+DROP POLICY IF EXISTS team_chat_rooms_update ON public.team_chat_rooms;
+CREATE POLICY team_chat_rooms_update ON public.team_chat_rooms
   FOR UPDATE USING (created_by = public.current_staff_id())
              WITH CHECK (created_by = public.current_staff_id());
 
--- chat_room_members — members see other members of the SAME room (not every
+-- team_chat_room_members — members see other members of the SAME room (not every
 -- member row in the DB). Inserts handled by the RPCs (SECURITY DEFINER), so
 -- the only user-facing write-path is UPDATE last_read_at on my own row.
-DROP POLICY IF EXISTS chat_room_members_select ON public.chat_room_members;
-CREATE POLICY chat_room_members_select ON public.chat_room_members
+DROP POLICY IF EXISTS team_chat_room_members_select ON public.team_chat_room_members;
+CREATE POLICY team_chat_room_members_select ON public.team_chat_room_members
   FOR SELECT USING (public.is_chat_room_member(room_id));
 
-DROP POLICY IF EXISTS chat_room_members_update_self ON public.chat_room_members;
-CREATE POLICY chat_room_members_update_self ON public.chat_room_members
+DROP POLICY IF EXISTS team_chat_room_members_update_self ON public.team_chat_room_members;
+CREATE POLICY team_chat_room_members_update_self ON public.team_chat_room_members
   FOR UPDATE USING (staff_id = public.current_staff_id())
              WITH CHECK (staff_id = public.current_staff_id());
 
--- chat_messages — members see; sender writes; sender can edit/soft-delete
+-- team_chat_messages — members see; sender writes; sender can edit/soft-delete
 -- their own. Soft delete writes deleted_at + replaces body in the UI.
-DROP POLICY IF EXISTS chat_messages_select ON public.chat_messages;
-CREATE POLICY chat_messages_select ON public.chat_messages
+DROP POLICY IF EXISTS team_chat_messages_select ON public.team_chat_messages;
+CREATE POLICY team_chat_messages_select ON public.team_chat_messages
   FOR SELECT USING (public.is_chat_room_member(room_id));
 
-DROP POLICY IF EXISTS chat_messages_insert ON public.chat_messages;
-CREATE POLICY chat_messages_insert ON public.chat_messages
+DROP POLICY IF EXISTS team_chat_messages_insert ON public.team_chat_messages;
+CREATE POLICY team_chat_messages_insert ON public.team_chat_messages
   FOR INSERT WITH CHECK (
     sender_id = public.current_staff_id()
     AND public.is_chat_room_member(room_id)
   );
 
-DROP POLICY IF EXISTS chat_messages_update_self ON public.chat_messages;
-CREATE POLICY chat_messages_update_self ON public.chat_messages
+DROP POLICY IF EXISTS team_chat_messages_update_self ON public.team_chat_messages;
+CREATE POLICY team_chat_messages_update_self ON public.team_chat_messages
   FOR UPDATE USING (sender_id = public.current_staff_id())
              WITH CHECK (sender_id = public.current_staff_id());
 
--- chat_mentions — mentioned user sees their own mentions; message sender
+-- team_chat_mentions — mentioned user sees their own mentions; message sender
 -- sees all mentions they created.
-DROP POLICY IF EXISTS chat_mentions_select ON public.chat_mentions;
-CREATE POLICY chat_mentions_select ON public.chat_mentions
+DROP POLICY IF EXISTS team_chat_mentions_select ON public.team_chat_mentions;
+CREATE POLICY team_chat_mentions_select ON public.team_chat_mentions
   FOR SELECT USING (
     mentioned_staff_id = public.current_staff_id()
     OR EXISTS (
-      SELECT 1 FROM public.chat_messages m
-      WHERE m.id = chat_mentions.message_id
+      SELECT 1 FROM public.team_chat_messages m
+      WHERE m.id = team_chat_mentions.message_id
         AND m.sender_id = public.current_staff_id()
     )
   );
@@ -226,15 +230,15 @@ BEGIN
 
   dm_key_val := public.dm_key_for(me_id, other_staff_id);
 
-  SELECT id INTO found_id FROM public.chat_rooms
+  SELECT id INTO found_id FROM public.team_chat_rooms
     WHERE kind = 'dm' AND dm_key = dm_key_val LIMIT 1;
   IF found_id IS NOT NULL THEN RETURN found_id; END IF;
 
-  INSERT INTO public.chat_rooms (kind, dm_key, created_by)
+  INSERT INTO public.team_chat_rooms (kind, dm_key, created_by)
     VALUES ('dm', dm_key_val, me_id)
     RETURNING id INTO found_id;
 
-  INSERT INTO public.chat_room_members (room_id, staff_id)
+  INSERT INTO public.team_chat_room_members (room_id, staff_id)
     VALUES (found_id, me_id), (found_id, other_staff_id)
     ON CONFLICT DO NOTHING;
 
@@ -245,7 +249,7 @@ END$$;
 -- member_staff_ids as members. De-dups member_staff_ids against the caller.
 --
 -- NOTE: the local variable is `v_room_id` (not `room_id`) because a plain
--- `room_id` would shadow the column of chat_room_members and plpgsql's
+-- `room_id` would shadow the column of team_chat_room_members and plpgsql's
 -- default variable_conflict=error would reject the embedded SELECT.
 CREATE OR REPLACE FUNCTION public.create_channel(
   channel_name text,
@@ -263,13 +267,13 @@ BEGIN
     RAISE EXCEPTION 'channel name required';
   END IF;
 
-  INSERT INTO public.chat_rooms (kind, name, created_by)
+  INSERT INTO public.team_chat_rooms (kind, name, created_by)
     VALUES ('channel', trim(channel_name), me_id)
     RETURNING id INTO v_room_id;
 
   -- Add the creator + every requested member. ARRAY-append caller, DISTINCT
   -- unnests, ON CONFLICT handles the overlap with the caller cleanly.
-  INSERT INTO public.chat_room_members (room_id, staff_id)
+  INSERT INTO public.team_chat_room_members (room_id, staff_id)
   SELECT v_room_id, member_id
     FROM unnest(ARRAY[me_id] || COALESCE(member_staff_ids, ARRAY[]::uuid[])) AS member_id
     WHERE member_id IS NOT NULL
@@ -305,7 +309,7 @@ BEGIN
     RAISE EXCEPTION 'body required';
   END IF;
 
-  INSERT INTO public.chat_messages (room_id, sender_id, body)
+  INSERT INTO public.team_chat_messages (room_id, sender_id, body)
     VALUES (p_room_id, me_id, trim(p_body))
     RETURNING id INTO msg_id;
 
@@ -317,10 +321,10 @@ BEGIN
     SELECT DISTINCT lower(arr[1])
     FROM regexp_matches(p_body, '@([A-Za-z0-9_\-]+)', 'g') AS t(arr)
   LOOP
-    INSERT INTO public.chat_mentions (message_id, mentioned_staff_id)
+    INSERT INTO public.team_chat_mentions (message_id, mentioned_staff_id)
     SELECT msg_id, s.id
       FROM public.staff s
-      JOIN public.chat_room_members rm ON rm.staff_id = s.id AND rm.room_id = p_room_id
+      JOIN public.team_chat_room_members rm ON rm.staff_id = s.id AND rm.room_id = p_room_id
      WHERE lower(s.first_name) = tok
         OR lower(s.last_name)  = tok
         OR lower(replace(s.full_name, ' ', '')) = tok
@@ -341,35 +345,35 @@ DECLARE
   me_id uuid := public.current_staff_id();
 BEGIN
   IF me_id IS NULL THEN RETURN false; END IF;
-  UPDATE public.chat_room_members
+  UPDATE public.team_chat_room_members
      SET last_read_at = now()
    WHERE room_id = p_room_id AND staff_id = me_id;
   RETURN FOUND;
 END$$;
 
 -- ── Realtime publication ─────────────────────────────────────────────────────
--- Subscribe the client to INSERTs on chat_messages (and metadata changes on
--- chat_rooms / chat_room_members) via Supabase Realtime. RLS still applies
+-- Subscribe the client to INSERTs on team_chat_messages (and metadata changes on
+-- team_chat_rooms / team_chat_room_members) via Supabase Realtime. RLS still applies
 -- on the stream, so clients only see rows for their own rooms.
 DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'chat_messages'
+    WHERE pubname = 'supabase_realtime' AND tablename = 'team_chat_messages'
   ) THEN
-    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.chat_messages';
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.team_chat_messages';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'chat_rooms'
+    WHERE pubname = 'supabase_realtime' AND tablename = 'team_chat_rooms'
   ) THEN
-    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.chat_rooms';
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.team_chat_rooms';
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_publication_tables
-    WHERE pubname = 'supabase_realtime' AND tablename = 'chat_room_members'
+    WHERE pubname = 'supabase_realtime' AND tablename = 'team_chat_room_members'
   ) THEN
-    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.chat_room_members';
+    EXECUTE 'ALTER PUBLICATION supabase_realtime ADD TABLE public.team_chat_room_members';
   END IF;
 END$$;
 
@@ -386,6 +390,6 @@ SELECT DISTINCT role, 'nav_team_chat', true
 ON CONFLICT (role, permission_key) DO NOTHING;
 
 -- Done. Verify with:
---   SELECT policyname FROM pg_policies WHERE tablename LIKE 'chat_%';
---   SELECT tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND tablename LIKE 'chat_%';
+--   SELECT policyname FROM pg_policies WHERE tablename LIKE 'team_chat_%';
+--   SELECT tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND tablename LIKE 'team_chat_%';
 --   SELECT role, enabled FROM public.role_permissions WHERE permission_key = 'nav_team_chat';
