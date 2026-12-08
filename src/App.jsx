@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './contexts/AuthContext'
 import { ViewModeProvider, useViewMode } from './contexts/ViewModeContext'
+import { AudienceProvider } from './contexts/AudienceContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import { BOOKS_ADMIN_ROLES } from './lib/roles'
 import Sidebar from './components/Sidebar'
@@ -154,6 +155,7 @@ function AppShell({ children }) {
 function App() {
   return (
     <ViewModeProvider>
+     <AudienceProvider>
       <AuthProvider>
         <Routes>
         {/* Public route — Login */}
@@ -419,6 +421,7 @@ function App() {
         } />
         </Routes>
       </AuthProvider>
+     </AudienceProvider>
     </ViewModeProvider>
   )
 }

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { useViewMode } from '../contexts/ViewModeContext'
+import { useAudience, AUDIENCES } from '../contexts/AudienceContext'
 import { navItems } from '../lib/navItems'
 import {
   ChevronDown,
@@ -262,6 +263,58 @@ function NavItem({ item, collapsed }) {
   )
 }
 
+/**
+ * AudienceToggle — four role-style views Roman can preview without having
+ * multiple accounts. Default 'dev' sees everything; the other three
+ * filter the sidebar to items tagged with `audiences: ['...']` in
+ * navItems.js. See src/contexts/AudienceContext.jsx for semantics.
+ *
+ * Expanded: horizontal strip of four small pills.
+ * Collapsed: single letter button that cycles through the four modes.
+ */
+function AudienceToggle({ collapsed }) {
+  const { audience, setAudience } = useAudience()
+
+  if (collapsed) {
+    const next = () => {
+      const i = AUDIENCES.indexOf(audience)
+      setAudience(AUDIENCES[(i + 1) % AUDIENCES.length])
+    }
+    return (
+      <button
+        onClick={next}
+        className="w-full flex items-center justify-center py-1.5 mb-2 rounded-lg text-[11px] font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors"
+        title={`View as: ${audience} (click to cycle)`}
+      >
+        {audience[0].toUpperCase()}
+      </button>
+    )
+  }
+
+  return (
+    <div className="mb-3">
+      <div className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider mb-1">View as</div>
+      <div className="flex items-center gap-1">
+        {AUDIENCES.map(a => (
+          <button
+            key={a}
+            onClick={() => setAudience(a)}
+            className={`
+              flex-1 text-[10px] font-semibold uppercase py-1 rounded transition-colors
+              ${audience === a
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-gray-100 text-gray-500 hover:bg-gray-200'}
+            `}
+            title={`Preview sidebar as ${a}`}
+          >
+            {a}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function ViewModeToggle({ collapsed }) {
   const { mobileMode, setMobileMode } = useViewMode()
 
@@ -316,13 +369,32 @@ export default function Sidebar({ collapsed = false, onToggle, mobileOpen = fals
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, mobileMode])
 
-  // Filter nav items by user permissions. Separators + section headers
-  // always pass through (they're presentational, not gated).
-  const visibleItems = navItems.filter((item) => {
+  const { isVisibleToAudience } = useAudience()
+
+  // Filter nav items by user permissions AND the active audience view.
+  // Separators + section headers always pass through; the next pass
+  // drops orphaned section headers (ones with no visible items under
+  // them) so a tagged audience doesn't see dangling "AVATARS" labels.
+  const permFiltered = navItems.filter((item) => {
     if (item.separator || item.sectionHeader) return true
+    if (!isVisibleToAudience(item)) return false
     if (!item.permissionKey) return true
     if (!staff) return true
     return hasPermission(item.permissionKey)
+  })
+
+  // Drop section headers whose entire section is empty under the
+  // current audience. A header is empty when the next non-separator
+  // entry is another header, or we've hit the end of the list.
+  const visibleItems = permFiltered.filter((item, i, arr) => {
+    if (!item.sectionHeader) return true
+    for (let j = i + 1; j < arr.length; j++) {
+      const n = arr[j]
+      if (n.separator) continue
+      if (n.sectionHeader) return false
+      return true
+    }
+    return false
   })
 
   // Tiny divider component used inline in the nav. Forest-gray line with
@@ -403,8 +475,9 @@ export default function Sidebar({ collapsed = false, onToggle, mobileOpen = fals
             )}
           </nav>
 
-          {/* Footer with toggle */}
+          {/* Footer with toggles */}
           <div className="py-4 border-t border-gray-100 px-5">
+            <AudienceToggle collapsed={false} />
             <ViewModeToggle collapsed={false} />
           </div>
         </aside>
@@ -454,8 +527,9 @@ export default function Sidebar({ collapsed = false, onToggle, mobileOpen = fals
         )}
       </nav>
 
-      {/* Footer with toggle */}
+      {/* Footer with toggles */}
       <div className={`py-4 border-t border-gray-100 ${collapsed ? 'px-2' : 'px-5'}`}>
+        <AudienceToggle collapsed={collapsed} />
         <ViewModeToggle collapsed={collapsed} />
       </div>
     </aside>

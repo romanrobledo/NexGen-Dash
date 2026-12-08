@@ -108,6 +108,13 @@ import {
  * sidebar visibility vs which drive other UI (e.g., training_* keys
  * that gate Trainings dashboard tiles).
  *
+ * Audience filter (optional): an item can carry `audiences: ['...']`
+ * naming which of the four sidebar-view toggles (dev / sales / admin /
+ * user) it belongs to. See src/contexts/AudienceContext.jsx for the
+ * semantics. Items with NO `audiences` key are visible in every view
+ * (safe default), and `dev` sees everything regardless. To scope an
+ * item, add e.g. `audiences: ['dev', 'admin']` alongside permissionKey.
+ *
  * The 22 seeded keys (18 nav_* + 4 training_*) are documented in the
  * DO block Roman runs when this rolls out. If you add a new top-level
  * item here, add a row to that seed for every role that should see
