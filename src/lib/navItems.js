@@ -175,6 +175,17 @@ export const navItems = [
       { label: 'Staff',    path: '/conversations/staff' },
     ],
   },
+  // Team Chat — internal staff-to-staff channels + DMs, backed by Supabase
+  // Realtime. DIFFERENT from Conversations (which mirrors the GHL inbox for
+  // external parents/staff over SMS). This is purely internal and private
+  // to the authenticated staff list. New permission key `nav_team_chat`
+  // seeded broadly so every active staff role sees it by default.
+  {
+    icon: MessageSquare,
+    label: 'Team Chat',
+    permissionKey: 'nav_team_chat',
+    path: '/team-chat',
+  },
   // Report — centralized incident logging. Three scopes, one Supabase
   // table (facility_incidents). Family + Classroom pages take the
   // place of the FacilityMapPage's inline "Family & Parent Incidents"

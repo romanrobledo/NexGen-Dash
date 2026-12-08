@@ -36,6 +36,7 @@ import FamilyNotifyPage from './pages/FamilyNotifyPage'
 import GhlContactsPage from './pages/GhlContactsPage'
 import GhlContactDetailPage from './pages/GhlContactDetailPage'
 import GhlConversationsPage from './pages/GhlConversationsPage'
+import TeamChatPage from './pages/TeamChatPage'
 import FamilyIncidentsPage from './pages/FamilyIncidentsPage'
 import FacilityIncidentsPage from './pages/FacilityIncidentsPage'
 import ClassroomIncidentsPage from './pages/ClassroomIncidentsPage'
@@ -230,6 +231,11 @@ function App() {
                 <Route path="/conversations/notify"   element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><FamilyNotifyPage /></ProtectedRoute>} />
                 <Route path="/conversations/families" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><GhlConversationsPage audienceTag="nexgen parent" audienceLabel="Families" /></ProtectedRoute>} />
                 <Route path="/conversations/staff"    element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><GhlConversationsPage audienceTag="staff" audienceLabel="Staff" /></ProtectedRoute>} />
+                {/* Team Chat — internal staff-to-staff channels + DMs.
+                    Any authenticated staff can use it; sidebar is gated
+                    on `nav_team_chat`. Data model lives in
+                    sql/team-chat-schema.sql. */}
+                <Route path="/team-chat" element={<TeamChatPage />} />
                 {/* Report menu — three incident-scope pages, shared
                     facility_incidents table. Any authenticated staff can
                     log + read; admin update/delete. */}

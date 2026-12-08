@@ -1,0 +1,651 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Hash, MessageCircle, Plus, Search, Send, Loader2, Users as UsersIcon,
+  ChevronLeft, X, AlertCircle, AtSign,
+} from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
+import { useTeamChatRooms, useTeamChatMessages } from '../hooks/useTeamChat'
+import { listChatableStaff, getOrCreateDm, createChannel } from '../lib/teamChat'
+
+/**
+ * Team Chat — internal staff-to-staff chat with channels + DMs.
+ *
+ * Layout mirrors Conversations (left list, right thread, mobile drill-
+ * down), so the muscle memory carries over. Realtime does the heavy
+ * lifting: Supabase Realtime subscribes to chat_messages INSERTs, the
+ * list reorders, the active thread appends. No polling.
+ *
+ * Permission: any authenticated staff member with `nav_team_chat`.
+ * Channel creation gates on whatever Roman wires to
+ * `nav_team_chat_create_channel` later — for now any member can create.
+ */
+export default function TeamChatPage() {
+  const { staff } = useAuth()
+  const { rooms, loading, error, refetch } = useTeamChatRooms()
+
+  const [selectedRoomId, setSelectedRoomId] = useState(null)
+  const [filter, setFilter] = useState('all') // 'all' | 'channel' | 'dm'
+  const [search, setSearch] = useState('')
+  const [modal, setModal] = useState(null) // 'dm' | 'channel' | null
+
+  // Auto-select the first room on first load so desktop isn't a blank pane.
+  useEffect(() => {
+    if (!selectedRoomId && rooms.length > 0 && window.innerWidth >= 768) {
+      setSelectedRoomId(rooms[0].id)
+    }
+  }, [rooms, selectedRoomId])
+
+  const visibleRooms = useMemo(() => {
+    let r = rooms
+    if (filter === 'channel') r = r.filter(x => x.kind === 'channel')
+    if (filter === 'dm')      r = r.filter(x => x.kind === 'dm')
+    const q = search.trim().toLowerCase()
+    if (q) r = r.filter(x => (x.display_name || '').toLowerCase().includes(q))
+    return r
+  }, [rooms, filter, search])
+
+  const selected = rooms.find(r => r.id === selectedRoomId) || null
+
+  async function handleNewDm(staffId) {
+    const roomId = await getOrCreateDm(staffId)
+    await refetch()
+    setSelectedRoomId(roomId)
+    setModal(null)
+  }
+
+  async function handleNewChannel(name, memberIds) {
+    const roomId = await createChannel({ name, memberStaffIds: memberIds })
+    await refetch()
+    setSelectedRoomId(roomId)
+    setModal(null)
+  }
+
+  return (
+    <div className="max-w-[1400px] mx-auto">
+      <div className="mb-4">
+        <h1 className="text-2xl font-bold text-gray-900 inline-flex items-center gap-2">
+          <MessageCircle className="w-6 h-6 text-indigo-600" />
+          Team Chat
+        </h1>
+        <p className="text-sm text-gray-600 mt-0.5">
+          Internal staff-only chat. Channels for teams, DMs for one-on-ones. Mention someone with <code className="px-1 py-0.5 bg-indigo-50 text-indigo-700 rounded text-[11px] font-mono">@name</code>.
+        </p>
+      </div>
+
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden flex flex-col md:flex-row min-h-[640px]">
+        {/* ── LEFT: room list ──────────────────────────────────────── */}
+        <aside className={`
+          ${selected ? 'hidden md:flex' : 'flex'}
+          md:w-80 md:border-r border-gray-100 flex-col shrink-0
+        `}>
+          {/* Header + new buttons */}
+          <div className="p-3 border-b border-gray-100 space-y-2">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Search rooms…"
+                  className="w-full pl-8 pr-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <button
+                onClick={() => setModal('dm')}
+                title="New DM"
+                className="p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-1">
+              <FilterPill active={filter === 'all'}     onClick={() => setFilter('all')}>All</FilterPill>
+              <FilterPill active={filter === 'channel'} onClick={() => setFilter('channel')}>Channels</FilterPill>
+              <FilterPill active={filter === 'dm'}      onClick={() => setFilter('dm')}>DMs</FilterPill>
+              <button
+                onClick={() => setModal('channel')}
+                className="ml-auto text-xs font-medium text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-0.5"
+                title="New channel"
+              >
+                <Plus className="w-3 h-3" /> Channel
+              </button>
+            </div>
+          </div>
+
+          {/* Room list */}
+          <div className="flex-1 overflow-y-auto">
+            {loading && rooms.length === 0 && (
+              <div className="text-center text-sm text-gray-500 inline-flex items-center justify-center gap-2 w-full py-10">
+                <Loader2 className="w-4 h-4 animate-spin" /> Loading rooms…
+              </div>
+            )}
+            {error && (
+              <div className="m-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 px-3 py-2 text-xs inline-flex items-start gap-1.5">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                <div>
+                  Couldn't load rooms: {error}
+                  <div className="text-rose-600 mt-0.5">
+                    Make sure <code>sql/team-chat-schema.sql</code> has been run in Supabase.
+                  </div>
+                </div>
+              </div>
+            )}
+            {!loading && !error && visibleRooms.length === 0 && (
+              <div className="p-10 text-center">
+                <MessageCircle className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                <div className="text-sm font-semibold text-gray-700">
+                  {rooms.length === 0 ? 'No rooms yet' : 'No match'}
+                </div>
+                <div className="text-xs text-gray-500 mt-1 max-w-xs mx-auto">
+                  {rooms.length === 0 ? 'Start a DM or create a channel to begin.' : 'Try a different search or filter.'}
+                </div>
+              </div>
+            )}
+            {visibleRooms.map(r => (
+              <RoomRow
+                key={r.id}
+                room={r}
+                active={selectedRoomId === r.id}
+                onClick={() => setSelectedRoomId(r.id)}
+              />
+            ))}
+          </div>
+        </aside>
+
+        {/* ── RIGHT: thread ───────────────────────────────────────── */}
+        <section className={`
+          ${selected ? 'flex' : 'hidden md:flex'}
+          flex-1 flex-col min-h-[640px]
+        `}>
+          {!selected && (
+            <div className="flex-1 flex items-center justify-center text-gray-400 p-10 text-center">
+              <div>
+                <MessageCircle className="w-10 h-10 mx-auto mb-2 text-gray-300" />
+                <div className="text-sm font-semibold text-gray-600">Pick a room</div>
+                <div className="text-xs text-gray-500 mt-0.5">Tap a channel or DM on the left.</div>
+              </div>
+            </div>
+          )}
+          {selected && (
+            <Thread
+              room={selected}
+              me={staff}
+              onBack={() => setSelectedRoomId(null)}
+            />
+          )}
+        </section>
+      </div>
+
+      {modal === 'dm' && (
+        <NewDmModal
+          onClose={() => setModal(null)}
+          onPick={handleNewDm}
+          currentStaffId={staff?.id}
+        />
+      )}
+      {modal === 'channel' && (
+        <NewChannelModal
+          onClose={() => setModal(null)}
+          onCreate={handleNewChannel}
+          currentStaffId={staff?.id}
+        />
+      )}
+    </div>
+  )
+}
+
+// ── RoomRow ──────────────────────────────────────────────────────────────────
+
+function RoomRow({ room, active, onClick }) {
+  const hasUnread = room.unread_count > 0
+  const Icon = room.kind === 'channel' ? Hash : MessageCircle
+  return (
+    <button
+      onClick={onClick}
+      className={`
+        w-full text-left px-3 py-2.5 border-b border-gray-50 flex items-start gap-2.5 transition-colors
+        ${active ? 'bg-indigo-50' : 'bg-white hover:bg-gray-50'}
+      `}
+    >
+      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${hasUnread ? 'bg-indigo-600 text-white' : 'bg-indigo-100 text-indigo-700'}`}>
+        {room.kind === 'channel' ? <Hash className="w-4 h-4" /> : initialsOf(room.display_name)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <div className={`text-sm truncate inline-flex items-center gap-1 ${hasUnread ? 'font-bold text-gray-900' : 'font-semibold text-gray-800'}`}>
+            {room.kind === 'channel' && <span className="text-gray-400">#</span>}
+            {room.display_name}
+          </div>
+          <div className="ml-auto text-[10px] text-gray-400 shrink-0">
+            {fmtRelative(room.last_message_at)}
+          </div>
+        </div>
+        <div className={`text-xs mt-0.5 line-clamp-2 ${hasUnread ? 'text-gray-800' : 'text-gray-500'}`}>
+          {room.last_message || <span className="italic text-gray-400">(no messages yet)</span>}
+        </div>
+      </div>
+      {hasUnread && (
+        <span className="shrink-0 ml-1 mt-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1.5 text-[10px] font-bold rounded-full bg-indigo-600 text-white">
+          {room.unread_count > 9 ? '9+' : room.unread_count}
+        </span>
+      )}
+    </button>
+  )
+}
+
+// ── Thread ───────────────────────────────────────────────────────────────────
+
+function Thread({ room, me, onBack }) {
+  const { messages, members, loading, error, sending, send } = useTeamChatMessages(room.id)
+  const scrollRef = useRef(null)
+  const [draft, setDraft] = useState('')
+  const [mentionQuery, setMentionQuery] = useState(null) // null = no popup; string = partial after '@'
+  const textareaRef = useRef(null)
+
+  // Auto-scroll on new messages — jump to bottom when the user is already
+  // near the bottom, so we don't yank them away mid-read of history.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 200
+    if (nearBottom) el.scrollTop = el.scrollHeight
+  }, [messages])
+
+  async function handleSend(e) {
+    e?.preventDefault()
+    if (!draft.trim() || sending) return
+    const body = draft
+    setDraft('')
+    setMentionQuery(null)
+    const r = await send(body)
+    if (!r.ok) {
+      setDraft(body) // restore so user can retry
+      alert(`Send failed: ${r.error}`)
+    }
+  }
+
+  function handleKeyDown(e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      handleSend(e)
+    }
+  }
+
+  function handleDraftChange(e) {
+    const v = e.target.value
+    setDraft(v)
+    // Watch for an open @-token at or near the cursor. If present, show
+    // the autocomplete popup.
+    const caret = e.target.selectionStart || v.length
+    const slice = v.slice(0, caret)
+    const m = slice.match(/@([A-Za-z0-9_\-]*)$/)
+    setMentionQuery(m ? m[1] : null)
+  }
+
+  function insertMention(staffRow) {
+    const el = textareaRef.current
+    if (!el) return
+    const caret = el.selectionStart || draft.length
+    const before = draft.slice(0, caret).replace(/@([A-Za-z0-9_\-]*)$/, `@${staffRow.first_name} `)
+    const after = draft.slice(caret)
+    const next = before + after
+    setDraft(next)
+    setMentionQuery(null)
+    setTimeout(() => {
+      el.focus()
+      const pos = before.length
+      el.setSelectionRange(pos, pos)
+    }, 0)
+  }
+
+  const mentionMatches = useMemo(() => {
+    if (mentionQuery === null) return []
+    const q = mentionQuery.toLowerCase()
+    return members
+      .filter(m => m.id !== me?.id)
+      .filter(m => !q ||
+        (m.first_name || '').toLowerCase().startsWith(q) ||
+        (m.last_name  || '').toLowerCase().startsWith(q))
+      .slice(0, 6)
+  }, [mentionQuery, members, me?.id])
+
+  const title = room.kind === 'channel' ? room.name : room.display_name
+
+  return (
+    <>
+      {/* Header */}
+      <div className="px-4 py-2.5 border-b border-gray-100 flex items-center gap-3 bg-gray-50">
+        <button onClick={onBack} className="md:hidden p-1 rounded hover:bg-gray-200 text-gray-600">
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-gray-900 truncate inline-flex items-center gap-1.5">
+            {room.kind === 'channel' ? <Hash className="w-4 h-4 text-gray-400" /> : <MessageCircle className="w-4 h-4 text-gray-400" />}
+            {title}
+          </div>
+          <div className="text-[11px] text-gray-500 inline-flex items-center gap-1 mt-0.5">
+            <UsersIcon className="w-3 h-3" /> {members.length} {members.length === 1 ? 'member' : 'members'}
+          </div>
+        </div>
+      </div>
+
+      {/* Scroll region */}
+      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
+        {loading && (
+          <div className="text-center text-sm text-gray-500 inline-flex items-center justify-center gap-2 w-full py-10">
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+          </div>
+        )}
+        {error && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 px-3 py-2 text-xs">
+            {error}
+          </div>
+        )}
+        {!loading && messages.length === 0 && !error && (
+          <div className="text-center text-xs text-gray-400 py-8">
+            {room.kind === 'channel' ? 'No messages in this channel yet. Start the thread.' : 'Say hi 👋'}
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <MessageBubble
+            key={m.id}
+            msg={m}
+            mine={m.sender_id === me?.id}
+            showSender={i === 0 || messages[i - 1].sender_id !== m.sender_id}
+          />
+        ))}
+      </div>
+
+      {/* Composer */}
+      <div className="border-t border-gray-100 bg-white p-3 relative">
+        {mentionMatches.length > 0 && (
+          <div className="absolute bottom-full left-3 right-3 mb-1 rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden z-10">
+            <div className="px-3 py-1.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide bg-gray-50 border-b border-gray-100 inline-flex items-center gap-1">
+              <AtSign className="w-3 h-3" /> Mention
+            </div>
+            {mentionMatches.map(m => (
+              <button
+                key={m.id}
+                type="button"
+                onMouseDown={e => e.preventDefault()} // keep focus on textarea
+                onClick={() => insertMention(m)}
+                className="w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 flex items-center gap-2"
+              >
+                <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold inline-flex items-center justify-center">
+                  {initialsOf(m.full_name)}
+                </div>
+                <span className="font-medium text-gray-900">{m.full_name}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <form onSubmit={handleSend} className="flex items-end gap-2">
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={handleDraftChange}
+            onKeyDown={handleKeyDown}
+            placeholder={`Message ${room.kind === 'channel' ? '#' + title : title}…`}
+            rows={1}
+            className="flex-1 resize-none px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 max-h-32"
+          />
+          <button
+            type="submit"
+            disabled={!draft.trim() || sending}
+            className="shrink-0 p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+          </button>
+        </form>
+      </div>
+    </>
+  )
+}
+
+// ── MessageBubble ────────────────────────────────────────────────────────────
+
+function MessageBubble({ msg, mine, showSender }) {
+  const senderName = msg.sender?.full_name || 'Unknown'
+  const deleted    = !!msg.deleted_at
+  return (
+    <div className={`flex items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
+      {showSender ? (
+        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${mine ? 'bg-indigo-600 text-white' : 'bg-indigo-100 text-indigo-700'}`}>
+          {initialsOf(senderName)}
+        </div>
+      ) : (
+        <div className="w-8 shrink-0" />
+      )}
+      <div className={`max-w-[75%] ${mine ? 'items-end' : 'items-start'} flex flex-col`}>
+        {showSender && (
+          <div className={`text-[11px] mb-0.5 ${mine ? 'text-right text-indigo-600' : 'text-gray-500'}`}>
+            <span className="font-semibold">{mine ? 'You' : senderName}</span>
+            <span className="ml-1.5 text-gray-400">{fmtTime(msg.created_at)}</span>
+          </div>
+        )}
+        <div className={`
+          px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words
+          ${mine
+            ? 'bg-indigo-600 text-white rounded-br-sm'
+            : 'bg-gray-100 text-gray-900 rounded-bl-sm'}
+          ${deleted ? 'italic opacity-60' : ''}
+        `}>
+          {deleted ? '(message deleted)' : renderBodyWithMentions(msg.body)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function renderBodyWithMentions(body) {
+  if (!body) return null
+  const parts = body.split(/(@[A-Za-z0-9_\-]+)/g)
+  return parts.map((p, i) =>
+    p.startsWith('@')
+      ? <span key={i} className="bg-indigo-200/60 text-indigo-900 px-0.5 rounded font-medium">{p}</span>
+      : <span key={i}>{p}</span>
+  )
+}
+
+// ── Modals ───────────────────────────────────────────────────────────────────
+
+function NewDmModal({ onClose, onPick, currentStaffId }) {
+  const [staff, setStaff] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [q, setQ] = useState('')
+
+  useEffect(() => {
+    listChatableStaff().then(r => { setStaff(r); setLoading(false) })
+      .catch(() => setLoading(false))
+  }, [])
+
+  const matches = useMemo(() => {
+    const query = q.trim().toLowerCase()
+    return staff
+      .filter(s => s.id !== currentStaffId)
+      .filter(s => !query || (s.full_name || '').toLowerCase().includes(query))
+  }, [staff, q, currentStaffId])
+
+  return (
+    <Overlay onClose={onClose} title="New direct message">
+      <div className="relative mb-3">
+        <Search className="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+        <input
+          autoFocus
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          placeholder="Search staff…"
+          className="w-full pl-8 pr-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+      </div>
+      <div className="max-h-80 overflow-y-auto -mx-2">
+        {loading && <div className="text-center text-xs text-gray-400 py-6">Loading…</div>}
+        {!loading && matches.length === 0 && <div className="text-center text-xs text-gray-400 py-6">No match</div>}
+        {matches.map(s => (
+          <button
+            key={s.id}
+            onClick={() => onPick(s.id)}
+            className="w-full text-left px-2 py-2 rounded hover:bg-indigo-50 flex items-center gap-2"
+          >
+            <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center justify-center">
+              {initialsOf(s.full_name)}
+            </div>
+            <span className="text-sm font-medium text-gray-900">{s.full_name}</span>
+          </button>
+        ))}
+      </div>
+    </Overlay>
+  )
+}
+
+function NewChannelModal({ onClose, onCreate, currentStaffId }) {
+  const [name, setName]       = useState('')
+  const [picked, setPicked]   = useState(new Set())
+  const [staff, setStaff]     = useState([])
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [q, setQ] = useState('')
+
+  useEffect(() => {
+    listChatableStaff().then(r => { setStaff(r); setLoading(false) })
+      .catch(() => setLoading(false))
+  }, [])
+
+  function toggle(id) {
+    setPicked(prev => {
+      const n = new Set(prev)
+      if (n.has(id)) n.delete(id); else n.add(id)
+      return n
+    })
+  }
+
+  async function handleCreate() {
+    if (!name.trim() || submitting) return
+    setSubmitting(true)
+    try {
+      await onCreate(name.trim(), Array.from(picked))
+    } catch (e) {
+      alert(`Create failed: ${e.message}`)
+    } finally { setSubmitting(false) }
+  }
+
+  const matches = useMemo(() => {
+    const query = q.trim().toLowerCase()
+    return staff
+      .filter(s => s.id !== currentStaffId)
+      .filter(s => !query || (s.full_name || '').toLowerCase().includes(query))
+  }, [staff, q, currentStaffId])
+
+  return (
+    <Overlay onClose={onClose} title="New channel">
+      <input
+        autoFocus
+        value={name}
+        onChange={e => setName(e.target.value)}
+        placeholder="Channel name (e.g. room-7, admin, kudos)…"
+        className="w-full px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-3"
+      />
+      <div className="text-xs font-semibold text-gray-700 mb-1">Add members</div>
+      <div className="relative mb-2">
+        <Search className="w-4 h-4 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+        <input
+          value={q}
+          onChange={e => setQ(e.target.value)}
+          placeholder="Search staff…"
+          className="w-full pl-8 pr-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+      </div>
+      <div className="max-h-60 overflow-y-auto -mx-2 mb-3">
+        {loading && <div className="text-center text-xs text-gray-400 py-6">Loading…</div>}
+        {!loading && matches.map(s => (
+          <label key={s.id} className="w-full text-left px-2 py-2 rounded hover:bg-indigo-50 flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={picked.has(s.id)}
+              onChange={() => toggle(s.id)}
+              className="rounded border-gray-300"
+            />
+            <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold inline-flex items-center justify-center">
+              {initialsOf(s.full_name)}
+            </div>
+            <span className="text-sm text-gray-900">{s.full_name}</span>
+          </label>
+        ))}
+      </div>
+      <div className="flex items-center gap-2">
+        <button
+          onClick={handleCreate}
+          disabled={!name.trim() || submitting}
+          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hash className="w-4 h-4" />}
+          Create channel
+        </button>
+      </div>
+    </Overlay>
+  )
+}
+
+function Overlay({ title, children, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-gray-200 p-4"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between mb-3">
+          <div className="text-sm font-bold text-gray-900">{title}</div>
+          <button onClick={onClose} className="p-1 rounded hover:bg-gray-100 text-gray-500">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// ── small helpers ────────────────────────────────────────────────────────────
+
+function FilterPill({ active, children, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`
+        px-2.5 py-1 text-xs font-medium rounded-full border transition-colors
+        ${active
+          ? 'bg-indigo-600 border-indigo-600 text-white'
+          : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}
+      `}
+    >
+      {children}
+    </button>
+  )
+}
+
+function initialsOf(name) {
+  if (!name) return '·'
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase() || '·'
+}
+
+function fmtRelative(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  const diffMs = Date.now() - d.getTime()
+  const mins = Math.floor(diffMs / 60_000)
+  if (mins < 1)   return 'now'
+  if (mins < 60)  return `${mins}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24)   return `${hrs}h`
+  const days = Math.floor(hrs / 24)
+  if (days < 7)   return `${days}d`
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function fmtTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+}
