@@ -450,13 +450,15 @@ function renderBodyWithMentions(body) {
 // ── Modals ───────────────────────────────────────────────────────────────────
 
 function NewDmModal({ onClose, onPick, currentStaffId }) {
-  const [staff, setStaff] = useState([])
+  const [staff, setStaff]     = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError]     = useState(null)
   const [q, setQ] = useState('')
 
   useEffect(() => {
-    listChatableStaff().then(r => { setStaff(r); setLoading(false) })
-      .catch(() => setLoading(false))
+    listChatableStaff()
+      .then(r => { setStaff(r); setLoading(false) })
+      .catch(e => { setError(e.message); setLoading(false) })
   }, [])
 
   const matches = useMemo(() => {
@@ -480,7 +482,20 @@ function NewDmModal({ onClose, onPick, currentStaffId }) {
       </div>
       <div className="max-h-80 overflow-y-auto -mx-2">
         {loading && <div className="text-center text-xs text-gray-400 py-6">Loading…</div>}
-        {!loading && matches.length === 0 && <div className="text-center text-xs text-gray-400 py-6">No match</div>}
+        {error && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 px-3 py-2 text-xs mx-2">
+            Can't load staff: {error}
+          </div>
+        )}
+        {!loading && !error && matches.length === 0 && (
+          <div className="text-center text-xs text-gray-500 py-6 px-4">
+            {q.trim()
+              ? 'No match'
+              : staff.length === 0
+                ? 'No active staff in the roster. Add some under Staff → Profile Database.'
+                : 'Only you are in the roster right now.'}
+          </div>
+        )}
         {matches.map(s => (
           <button
             key={s.id}
@@ -490,7 +505,12 @@ function NewDmModal({ onClose, onPick, currentStaffId }) {
             <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold inline-flex items-center justify-center">
               {initialsOf(s.full_name)}
             </div>
-            <span className="text-sm font-medium text-gray-900">{s.full_name}</span>
+            <span className="text-sm font-medium text-gray-900 flex-1">{s.full_name}</span>
+            {!s.auth_user_id && (
+              <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+                no login yet
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -503,12 +523,14 @@ function NewChannelModal({ onClose, onCreate, currentStaffId }) {
   const [picked, setPicked]   = useState(new Set())
   const [staff, setStaff]     = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError]     = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [q, setQ] = useState('')
 
   useEffect(() => {
-    listChatableStaff().then(r => { setStaff(r); setLoading(false) })
-      .catch(() => setLoading(false))
+    listChatableStaff()
+      .then(r => { setStaff(r); setLoading(false) })
+      .catch(e => { setError(e.message); setLoading(false) })
   }, [])
 
   function toggle(id) {
@@ -557,7 +579,17 @@ function NewChannelModal({ onClose, onCreate, currentStaffId }) {
       </div>
       <div className="max-h-60 overflow-y-auto -mx-2 mb-3">
         {loading && <div className="text-center text-xs text-gray-400 py-6">Loading…</div>}
-        {!loading && matches.map(s => (
+        {error && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-800 px-3 py-2 text-xs mx-2">
+            Can't load staff: {error}
+          </div>
+        )}
+        {!loading && !error && matches.length === 0 && (
+          <div className="text-center text-xs text-gray-500 py-6 px-4">
+            {q.trim() ? 'No match' : 'No other active staff in the roster yet.'}
+          </div>
+        )}
+        {!loading && !error && matches.map(s => (
           <label key={s.id} className="w-full text-left px-2 py-2 rounded hover:bg-indigo-50 flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -568,7 +600,12 @@ function NewChannelModal({ onClose, onCreate, currentStaffId }) {
             <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold inline-flex items-center justify-center">
               {initialsOf(s.full_name)}
             </div>
-            <span className="text-sm text-gray-900">{s.full_name}</span>
+            <span className="text-sm text-gray-900 flex-1">{s.full_name}</span>
+            {!s.auth_user_id && (
+              <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded">
+                no login yet
+              </span>
+            )}
           </label>
         ))}
       </div>

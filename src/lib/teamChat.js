@@ -163,13 +163,17 @@ export async function createChannel({ name, memberStaffIds = [] }) {
 /**
  * Active staff available to DM or add to a channel. Used by the "new DM"
  * picker and the member-picker inside the channel-create modal.
+ *
+ * We DON'T filter on auth_user_id — staff without a login account still
+ * appear so Roman can seed channels / set up DMs in advance. Those
+ * messages just wait unread until the staff gets a login, at which
+ * point RLS lets them see the thread.
  */
 export async function listChatableStaff() {
   const { data, error } = await supabase
     .from('staff')
-    .select('id, first_name, last_name, full_name, auth_user_id')
+    .select('id, first_name, last_name, full_name, auth_user_id, status')
     .eq('status', 'Active')
-    .not('auth_user_id', 'is', null)
     .order('first_name')
   if (error) throw error
   return data || []
