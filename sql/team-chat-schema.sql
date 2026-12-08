@@ -243,6 +243,10 @@ END$$;
 
 -- create_channel — creates a channel and adds the caller + every id in
 -- member_staff_ids as members. De-dups member_staff_ids against the caller.
+--
+-- NOTE: the local variable is `v_room_id` (not `room_id`) because a plain
+-- `room_id` would shadow the column of chat_room_members and plpgsql's
+-- default variable_conflict=error would reject the embedded SELECT.
 CREATE OR REPLACE FUNCTION public.create_channel(
   channel_name text,
   member_staff_ids uuid[]
@@ -251,8 +255,8 @@ RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
 AS $$
 DECLARE
-  me_id    uuid := public.current_staff_id();
-  room_id  uuid;
+  me_id      uuid := public.current_staff_id();
+  v_room_id  uuid;
 BEGIN
   IF me_id IS NULL THEN RAISE EXCEPTION 'no staff row for current user'; END IF;
   IF channel_name IS NULL OR length(trim(channel_name)) = 0 THEN
@@ -261,17 +265,17 @@ BEGIN
 
   INSERT INTO public.chat_rooms (kind, name, created_by)
     VALUES ('channel', trim(channel_name), me_id)
-    RETURNING id INTO room_id;
+    RETURNING id INTO v_room_id;
 
   -- Add the creator + every requested member. ARRAY-append caller, DISTINCT
   -- unnests, ON CONFLICT handles the overlap with the caller cleanly.
   INSERT INTO public.chat_room_members (room_id, staff_id)
-  SELECT room_id, s
-    FROM unnest(ARRAY[me_id] || COALESCE(member_staff_ids, ARRAY[]::uuid[])) AS s
-    WHERE s IS NOT NULL
+  SELECT v_room_id, member_id
+    FROM unnest(ARRAY[me_id] || COALESCE(member_staff_ids, ARRAY[]::uuid[])) AS member_id
+    WHERE member_id IS NOT NULL
   ON CONFLICT DO NOTHING;
 
-  RETURN room_id;
+  RETURN v_room_id;
 END$$;
 
 -- send_chat_message — insert message + parse body for @mentions against
@@ -306,9 +310,12 @@ BEGIN
     RETURNING id INTO msg_id;
 
   -- Mentions: every regexp_match hit resolves against room members by name.
+  -- Explicit column alias `t(arr)` so arr[1] (the capture group) is read
+  -- unambiguously — a bare `AS m` would conflate the row alias with the
+  -- single-column access form.
   FOR tok IN
-    SELECT DISTINCT lower(m[1])
-    FROM regexp_matches(p_body, '@([A-Za-z0-9_\-]+)', 'g') AS m
+    SELECT DISTINCT lower(arr[1])
+    FROM regexp_matches(p_body, '@([A-Za-z0-9_\-]+)', 'g') AS t(arr)
   LOOP
     INSERT INTO public.chat_mentions (message_id, mentioned_staff_id)
     SELECT msg_id, s.id
