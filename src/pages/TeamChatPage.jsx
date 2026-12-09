@@ -4,6 +4,7 @@ import {
   ChevronLeft, X, AlertCircle, AtSign,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useViewMode } from '../contexts/ViewModeContext'
 import { useTeamChatRooms, useTeamChatMessages } from '../hooks/useTeamChat'
 import { listChatableStaff, getOrCreateDm, createChannel } from '../lib/teamChat'
 
@@ -21,6 +22,7 @@ import { listChatableStaff, getOrCreateDm, createChannel } from '../lib/teamChat
  */
 export default function TeamChatPage() {
   const { staff } = useAuth()
+  const { mobileMode } = useViewMode()
   const { rooms, loading, error, refetch } = useTeamChatRooms()
 
   const [selectedRoomId, setSelectedRoomId] = useState(null)
@@ -34,6 +36,15 @@ export default function TeamChatPage() {
       setSelectedRoomId(rooms[0].id)
     }
   }, [rooms, selectedRoomId])
+
+  // When a thread is open on mobile, hide the MobileBottomNav so the
+  // composer sits flush with the on-screen keyboard (iMessage behavior).
+  // The CSS rule is in src/index.css.
+  useEffect(() => {
+    const active = mobileMode && !!selectedRoomId
+    if (active) document.body.classList.add('hide-mobile-bottom-nav')
+    return () => document.body.classList.remove('hide-mobile-bottom-nav')
+  }, [mobileMode, selectedRoomId])
 
   const visibleRooms = useMemo(() => {
     let r = rooms
@@ -60,6 +71,45 @@ export default function TeamChatPage() {
     setModal(null)
   }
 
+  // ─── Mobile layout ────────────────────────────────────────────────────────
+  // Mobile gets a dedicated full-bleed treatment. Two states:
+  //   - No room selected: compact header + room list, no nested card.
+  //   - Room selected: thread fills the viewport from under the top
+  //     toolbar to the on-screen keyboard. The bottom nav is hidden
+  //     (see useEffect above) so the composer sits flush with the
+  //     keyboard — no "composer sandwiched above the tabs" glitch.
+  if (mobileMode) {
+    if (selected) {
+      return (
+        <MobileThreadView
+          room={selected}
+          me={staff}
+          onBack={() => setSelectedRoomId(null)}
+        />
+      )
+    }
+    return (
+      <MobileRoomListView
+        loading={loading}
+        error={error}
+        rooms={visibleRooms}
+        totalRooms={rooms.length}
+        search={search}
+        setSearch={setSearch}
+        filter={filter}
+        setFilter={setFilter}
+        onSelect={setSelectedRoomId}
+        onNewDm={() => setModal('dm')}
+        onNewChannel={() => setModal('channel')}
+        modal={modal}
+        setModal={setModal}
+        handleNewDm={handleNewDm}
+        handleNewChannel={handleNewChannel}
+      />
+    )
+  }
+
+  // ─── Desktop layout (unchanged) ───────────────────────────────────────────
   return (
     <div className="max-w-[1400px] mx-auto">
       <div className="mb-4">
@@ -233,6 +283,122 @@ function RoomRow({ room, active, onClick }) {
   )
 }
 
+// ── Mobile — room list ───────────────────────────────────────────────────────
+// Full-bleed room list. No nested card, no page heading block. Matches the
+// iMessage inbox feel: search on top, filter chips, then a scrollable list
+// of rows. Uses a negative margin to escape the main container's p-4.
+
+function MobileRoomListView({
+  loading, error, rooms, totalRooms,
+  search, setSearch, filter, setFilter,
+  onSelect, onNewDm, onNewChannel,
+  modal, setModal, handleNewDm, handleNewChannel,
+}) {
+  return (
+    <div className="-m-4">
+      {/* Compact header */}
+      <div className="px-4 pt-3 pb-2 bg-white sticky top-0 z-10 border-b border-gray-100">
+        <div className="flex items-center justify-between mb-2">
+          <h1 className="text-lg font-bold text-gray-900 inline-flex items-center gap-1.5">
+            <MessageCircle className="w-5 h-5 text-indigo-600" />
+            Team Chat
+          </h1>
+          <button
+            onClick={onNewDm}
+            className="w-9 h-9 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white inline-flex items-center justify-center shadow-sm"
+            aria-label="New DM"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="relative mb-2">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search rooms…"
+            className="w-full h-9 pl-9 pr-3 text-sm rounded-lg bg-gray-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <FilterPill active={filter === 'all'}     onClick={() => setFilter('all')}>All</FilterPill>
+          <FilterPill active={filter === 'channel'} onClick={() => setFilter('channel')}>Channels</FilterPill>
+          <FilterPill active={filter === 'dm'}      onClick={() => setFilter('dm')}>DMs</FilterPill>
+          <button
+            onClick={onNewChannel}
+            className="ml-auto text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-0.5"
+          >
+            <Plus className="w-3 h-3" /> Channel
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable list body */}
+      <div className="bg-white">
+        {loading && rooms.length === 0 && (
+          <div className="py-10 text-center text-sm text-gray-500 inline-flex items-center justify-center gap-2 w-full">
+            <Loader2 className="w-4 h-4 animate-spin" /> Loading rooms…
+          </div>
+        )}
+        {error && (
+          <div className="m-3 rounded-lg border border-rose-200 bg-rose-50 text-rose-800 px-3 py-2 text-xs inline-flex items-start gap-1.5">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div>Couldn't load rooms: {error}</div>
+          </div>
+        )}
+        {!loading && !error && rooms.length === 0 && (
+          <div className="py-16 text-center">
+            <MessageCircle className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+            <div className="text-sm font-semibold text-gray-700">
+              {totalRooms === 0 ? 'No rooms yet' : 'No match'}
+            </div>
+            <div className="text-xs text-gray-500 mt-1 max-w-xs mx-auto">
+              {totalRooms === 0 ? 'Tap + to start a DM or create a channel.' : 'Try a different search or filter.'}
+            </div>
+          </div>
+        )}
+        {rooms.map(r => (
+          <RoomRow
+            key={r.id}
+            room={r}
+            active={false}
+            onClick={() => onSelect(r.id)}
+          />
+        ))}
+      </div>
+
+      {/* Modals */}
+      {modal === 'dm' && (
+        <NewDmModal onClose={() => setModal(null)} onPick={handleNewDm} />
+      )}
+      {modal === 'channel' && (
+        <NewChannelModal onClose={() => setModal(null)} onCreate={handleNewChannel} />
+      )}
+    </div>
+  )
+}
+
+// ── Mobile — thread (full viewport) ─────────────────────────────────────────
+// When a thread is active on mobile, this takes over the viewport. The
+// MobileBottomNav is hidden via a body class (see TeamChatPage's effect)
+// so the composer sits directly above the on-screen keyboard — no tabs
+// sandwiched between them.
+//
+// Height uses 100dvh minus the TopToolbar so the layout respects the
+// on-screen keyboard. The Thread component itself is a flex column whose
+// scroll region stretches and composer anchors at the bottom.
+
+function MobileThreadView({ room, me, onBack }) {
+  return (
+    <div
+      className="-m-4 flex flex-col bg-white"
+      style={{ height: 'calc(100dvh - 56px)' }}
+    >
+      <Thread room={room} me={me} onBack={onBack} />
+    </div>
+  )
+}
+
 // ── Thread ───────────────────────────────────────────────────────────────────
 
 function Thread({ room, me, onBack }) {
@@ -356,8 +522,13 @@ function Thread({ room, me, onBack }) {
         ))}
       </div>
 
-      {/* Composer */}
-      <div className="border-t border-gray-100 bg-white p-3 relative">
+      {/* Composer. Bottom padding max()'s the usual p-3 with the iOS
+          home-indicator safe-area inset so the send button isn't
+          clipped on devices with a bottom indicator. */}
+      <div
+        className="border-t border-gray-100 bg-white px-3 pt-3 relative"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
         {mentionMatches.length > 0 && (
           <div className="absolute bottom-full left-3 right-3 mb-1 rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden z-10">
             <div className="px-3 py-1.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide bg-gray-50 border-b border-gray-100 inline-flex items-center gap-1">
