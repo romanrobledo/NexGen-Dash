@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState, useEffect, useCallback } from 'react'
+import { useMemo, useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react'
 import {
   GitBranch, Phone, Mail,
   Plus, Minus, Maximize2, Lock, Pencil, RotateCcw,
   Link2, Move, X,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
+import { useViewMode } from '../contexts/ViewModeContext'
 import { isBooksAdmin } from '../lib/roles'
 import OrgRoleDrawer from '../components/OrgRoleDrawer'
 
@@ -230,7 +231,7 @@ function defaultConnections() { return DEFAULT_CONNECTIONS }
 // ZOOM_BASELINE renders as 100%. The baseline matches the baked
 // layout's fit-everything zoom.
 const ZOOM_BASELINE = 0.4
-const ZOOM_MIN      = 0.1   // 25% in display terms
+const ZOOM_MIN      = 0.05  // allow further out so auto-fit can shrink tall charts on narrow phones
 const ZOOM_MAX      = 1.0   // 250% in display terms
 const ZOOM_STEP     = 0.04  // one button click = 10% in display terms
 function clampZoom(z) { return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)) }
@@ -306,11 +307,19 @@ function ChartCanvas({ canEdit }) {
   const innerRef = useRef(/** @type {HTMLDivElement|null} */ (null))
   const tileRefs = useRef(/** @type {Map<string, HTMLDivElement>} */ (new Map()))
 
+  const { mobileMode } = useViewMode()
+
   const [edges, setEdges]   = useState(/** @type {Edge[]} */ ([]))
   // Default zoom = ZOOM_BASELINE so the whole baked layout is visible
-  // at a glance and the readout reads 100%.
+  // at a glance and the readout reads 100%. On mount we immediately
+  // auto-fit (measureAndFit below), so this initial value is only
+  // what's briefly rendered during the first paint.
   const [zoom,  setZoom]    = useState(ZOOM_BASELINE)
   const [pan,   setPan]     = useState({ x: 0, y: 0 })
+  // Flips true once the user drags, zooms manually, or edits layout —
+  // at that point we stop auto-refitting on viewport changes so we
+  // don't stomp their working state.
+  const userAdjustedRef = useRef(false)
   const [editMode, setEditMode] = useState(false)
   // 'drag' = drag tiles to reposition · 'connect' = click two tiles to wire
   const [subMode,  setSubMode]  = useState(/** @type {'drag'|'connect'} */ ('drag'))
@@ -376,6 +385,7 @@ function ChartCanvas({ canEdit }) {
     // their descendants, buttons, and inputs do not.
     if (e.target.closest && e.target.closest('[data-tile-root], button, input, textarea, select, a, svg path')) return
     panState.current = { startX: e.clientX, startY: e.clientY, baseX: pan.x, baseY: pan.y }
+    userAdjustedRef.current = true
     document.body.style.cursor = 'grabbing'
   }
   useEffect(() => {
@@ -399,6 +409,7 @@ function ChartCanvas({ canEdit }) {
     e.preventDefault()
     // Scaled down to match the tighter ZOOM range (0.1–1.0 ≈ 25%–250%).
     const delta = -e.deltaY * 0.0006
+    userAdjustedRef.current = true
     setZoom(z => clampZoom(z + delta))
   }
 
@@ -492,7 +503,80 @@ function ChartCanvas({ canEdit }) {
     saveOffsets(defaults)
   }
 
-  function fitToScreen() { setZoom(ZOOM_BASELINE); setPan({ x: 0, y: 0 }) }
+  /**
+   * Measure the real content extent vs the outer container and set zoom
+   * + pan so the whole chart fits visibly. Works for mobile (narrow
+   * viewport, tall layout) and desktop alike — no baked numbers.
+   *
+   * Call with `userInitiated=true` to clear the user-adjusted guard
+   * (the Reset button); auto-fit on mount leaves that guard off so a
+   * subsequent drag/zoom/edit can take over.
+   */
+  function measureAndFit(userInitiated = false) {
+    const outer = outerRef.current
+    const inner = innerRef.current
+    if (!outer || !inner) return
+    const outerW = outer.clientWidth
+    const outerH = outer.clientHeight
+    if (outerW <= 0 || outerH <= 0) return
+    // Measure content at scale 1. getBoundingClientRect reflects the
+    // current CSS transform, so dividing by zoom gives the unscaled
+    // layout size. scrollWidth/Height would IGNORE the transform and
+    // produce the wrong answer either way (it returned unscaled while
+    // we were dividing by scaled → 2.5× overcount on the first auto-fit).
+    const rect = inner.getBoundingClientRect()
+    const contentW = rect.width  / zoom
+    const contentH = rect.height / zoom
+    if (contentW <= 0 || contentH <= 0) return
+    // 0.92 pads a bit so tiles don't touch the border; mobile gets
+    // slightly more headroom at the top for the title.
+    const pad = mobileMode ? 0.88 : 0.92
+    const fit = Math.min(outerW / contentW, outerH / contentH) * pad
+    const nextZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, fit))
+    // Center the content horizontally; align to top with a small gap
+    // so tall charts aren't vertically centered (which hides the top
+    // row behind the toolbar).
+    const scaledW = contentW * nextZoom
+    const scaledH = contentH * nextZoom
+    const nextPan = {
+      x: Math.max(0, (outerW - scaledW) / 2),
+      y: scaledH < outerH ? Math.max(0, (outerH - scaledH) / 2) : 8,
+    }
+    setZoom(nextZoom)
+    setPan(nextPan)
+    if (userInitiated) userAdjustedRef.current = false
+  }
+
+  function fitToScreen() { measureAndFit(true) }
+
+  // Auto-fit once after mount, and re-fit when mobileMode flips, as
+  // long as the user hasn't taken over. Double-rAF lets React commit
+  // children + browser flush layout before we read the measurements —
+  // a single tick wasn't enough under StrictMode (effect ran once with
+  // partial layout, zoom stayed at baseline).
+  useLayoutEffect(() => {
+    if (userAdjustedRef.current) return
+    let raf1, raf2
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => measureAndFit(false))
+    })
+    return () => { cancelAnimationFrame(raf1); if (raf2) cancelAnimationFrame(raf2) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobileMode])
+
+  // Also re-fit on window resize while the user hasn't adjusted — this
+  // catches Robyn opening the browser pane on an iPad or rotating her
+  // phone without anyone having dragged a tile.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onResize = () => {
+      if (userAdjustedRef.current) return
+      measureAndFit(false)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobileMode])
 
   const registerTile = (id) => (el) => {
     if (el) tileRefs.current.set(id, el)
@@ -511,8 +595,8 @@ function ChartCanvas({ canEdit }) {
 
       {/* Floating zoom controls (bottom right) */}
       <div className="absolute right-3 bottom-3 z-20 flex flex-col gap-1 bg-white border border-gray-200 rounded-xl shadow-sm p-1">
-        <IconBtn onClick={() => setZoom(z => clampZoom(z + ZOOM_STEP))} title="Zoom in"><Plus className="w-4 h-4" /></IconBtn>
-        <IconBtn onClick={() => setZoom(z => clampZoom(z - ZOOM_STEP))} title="Zoom out"><Minus className="w-4 h-4" /></IconBtn>
+        <IconBtn onClick={() => { userAdjustedRef.current = true; setZoom(z => clampZoom(z + ZOOM_STEP)) }} title="Zoom in"><Plus className="w-4 h-4" /></IconBtn>
+        <IconBtn onClick={() => { userAdjustedRef.current = true; setZoom(z => clampZoom(z - ZOOM_STEP)) }} title="Zoom out"><Minus className="w-4 h-4" /></IconBtn>
         <div className="text-[10px] text-gray-500 text-center">{displayPct(zoom)}%</div>
         <IconBtn onClick={fitToScreen} title="Reset view"><Maximize2 className="w-4 h-4" /></IconBtn>
       </div>
@@ -582,7 +666,12 @@ function ChartCanvas({ canEdit }) {
         </div>
       )}
 
-      {/* The scroll/pan/zoom surface */}
+      {/* The scroll/pan/zoom surface. Fixed-ish viewport height so the
+          canvas has a real "visible area" for auto-fit to measure
+          against. Mobile gets a tighter frame (short device height +
+          bottom nav); desktop gets more room. Inner is positioned
+          absolutely so its unscaled layout box doesn't balloon the
+          outer's height. */}
       <div
         ref={outerRef}
         onMouseDown={onCanvasMouseDown}
@@ -590,18 +679,25 @@ function ChartCanvas({ canEdit }) {
         className={`relative bg-white rounded-2xl border border-gray-200 overflow-hidden ${
           editMode ? 'ring-2 ring-amber-300' : ''
         }`}
-        style={{ cursor: panState.current ? 'grabbing' : 'grab', minHeight: 360 }}
+        style={{
+          cursor: panState.current ? 'grabbing' : 'grab',
+          height: mobileMode ? 'calc(100vh - 220px)' : 'calc(100vh - 260px)',
+          minHeight: 360,
+        }}
       >
         <div
           ref={innerRef}
           style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
             transformOrigin: '0 0',
             padding: '0.75rem',
-            // Width = parent so tile grids distribute evenly inside the
-            // visible canvas. Panning still works — pan.x/y is applied
-            // to the transform, not to the element's intrinsic width.
-            width: '100%',
+            // Explicit width so columns inside have a stable layout
+            // frame to distribute into. Matches a typical desktop
+            // canvas; the zoom + pan handle anything larger.
+            width: '1200px',
             boxSizing: 'border-box',
           }}
         >
