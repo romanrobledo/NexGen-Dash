@@ -137,7 +137,15 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50 flex items-center justify-center px-4">
+    <div
+      className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-50 flex items-center justify-center px-4 py-6"
+      // 100dvh = dynamic viewport height — on mobile it SHRINKS when the
+      // keyboard opens, so `items-center` keeps the card centered in the
+      // visible area instead of the full-screen area (half of which the
+      // keyboard now covers). min-h-screen is the <100dvh fallback for
+      // older browsers.
+      style={{ minHeight: '100dvh' }}
+    >
       <div className="w-full max-w-sm">
         {/* Brand */}
         <div className="text-center mb-8">
@@ -160,17 +168,34 @@ export default function LoginPage() {
               <input
                 key={i}
                 ref={(el) => (refs.current[i] = el)}
-                type="password"
+                // type="text" (not "password") so iOS Safari honors
+                // inputMode="numeric" and opens the number pad — password
+                // fields always open the full QWERTY keyboard regardless
+                // of inputMode. Visual masking is done in CSS with
+                // -webkit-text-security below, which Safari and Chromium
+                // both support.
+                type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={1}
                 autoComplete="off"
+                enterKeyHint="go"
                 disabled={loading}
                 value={digit}
                 onChange={(e) => updateDigit(i, e.target.value)}
                 onKeyDown={(e) => handleKeyDown(i, e)}
-                onFocus={(e) => e.target.select()}
+                onFocus={(e) => {
+                  e.target.select()
+                  // When iOS opens the keyboard it can push the input
+                  // offscreen before layout reflows; scroll it back to
+                  // the center of the visible area after the keyboard
+                  // animation settles.
+                  setTimeout(() => {
+                    e.target.scrollIntoView({ block: 'center', behavior: 'smooth' })
+                  }, 300)
+                }}
                 aria-label={`PIN digit ${i + 1} of ${PIN_LENGTH}`}
+                style={{ WebkitTextSecurity: 'disc', textSecurity: 'disc' }}
                 className="w-14 h-16 text-center text-2xl font-bold tabular-nums border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               />
             ))}
