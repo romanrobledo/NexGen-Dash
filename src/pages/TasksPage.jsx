@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Activity,
   Clock3,
@@ -48,8 +48,25 @@ export default function TasksPage() {
   const { priorities, loading: prioritiesLoading } = usePriorities()
   const { tasks, loading: tasksLoading } = useTasks()
 
-  const [selectedStatus, setSelectedStatus] = useState(null)   // 'in_process' | ... | null
-  const [selectedPriority, setSelectedPriority] = useState(null) // priority.id | null
+  // Filter state is kept in the URL so hitting Back from a task detail
+  // lands on the same filter the user left — not reset to no-selection.
+  // ?status=in_process|reviewing|on_hold|complete  (one at a time)
+  // ?p=<priority-uuid>                             (one at a time)
+  //
+  // Both filters are mutually exclusive; selecting one clears the other.
+  // One single setSearchParams call per handler — chaining two calls would
+  // batch and both would see stale `prev`, so the second wipes the first.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const selectedStatus = searchParams.get('status') || null
+  const selectedPriority = searchParams.get('p') || null
+  const selectFilter = ({ status = null, priority = null }) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (status)   next.set('status', status); else next.delete('status')
+      if (priority) next.set('p', priority);    else next.delete('p')
+      return next
+    }, { replace: true })
+  }
 
   const isLoading = prioritiesLoading || tasksLoading
 
@@ -127,7 +144,7 @@ export default function TasksPage() {
           <h2 className="text-base font-bold text-gray-900">Task Category</h2>
           <button
             className="text-xs font-semibold text-blue-600 hover:text-blue-700"
-            onClick={() => { setSelectedPriority(null); setSelectedStatus('in_process') }}
+            onClick={() => selectFilter({ status: 'in_process' })}
           >
             View All
           </button>
@@ -141,10 +158,9 @@ export default function TasksPage() {
                 key={r.priority.id}
                 rollup={r}
                 active={selectedPriority === r.priority.id}
-                onClick={() => {
-                  setSelectedPriority(selectedPriority === r.priority.id ? null : r.priority.id)
-                  setSelectedStatus(null)
-                }}
+                onClick={() => selectFilter({
+                  priority: selectedPriority === r.priority.id ? null : r.priority.id,
+                })}
               />
             ))
           )}
@@ -158,7 +174,7 @@ export default function TasksPage() {
           {(selectedStatus || selectedPriority) && (
             <button
               className="text-xs font-semibold text-gray-500 hover:text-gray-700"
-              onClick={() => { setSelectedStatus(null); setSelectedPriority(null) }}
+              onClick={() => selectFilter({})}
             >
               Clear filter
             </button>
@@ -173,9 +189,7 @@ export default function TasksPage() {
             return (
               <button
                 key={tile.key}
-                onClick={() => {
-                  setSelectedStatus(active ? null : tile.key)
-                }}
+                onClick={() => selectFilter({ status: active ? null : tile.key })}
                 className={`${a.cardBg} ${a.border} rounded-2xl p-4 text-left border transition-all ${
                   active ? 'ring-2 ring-offset-2 ' + a.ring : 'hover:shadow-md shadow-sm'
                 }`}

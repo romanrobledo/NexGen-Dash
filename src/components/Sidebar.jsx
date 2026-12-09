@@ -448,20 +448,40 @@ export default function Sidebar({ collapsed = false, onToggle, mobileOpen = fals
     )
 
   // Mobile mode: slide-over drawer.
+  //
+  // Stability guards for the mobile drawer (glitch-proofing pass):
+  //  1. Body-scroll lock while open — swipes on the page behind the overlay
+  //     don't fire page-level actions.
+  //  2. Backdrop is z-50 and panel z-60 so they sit ABOVE the MobileBottomNav
+  //     (z-40). Without this, equal-z + later-in-DOM made the bottom tabs
+  //     tap-through the overlay.
+  //  3. Esc key closes the drawer.
+  //  4. Pointer-events on the drawer's own buttons stop propagation into the
+  //     page to defeat any accidental double-targets.
+  //  5. AppShell also closes on every route change — redundant with this
+  //     component's own listener, but the belt-and-suspenders catches both
+  //     controlled and uncontrolled nav.
   if (mobileMode) {
     return (
       <>
-        {/* Backdrop */}
+        <MobileDrawerSideEffects open={!!mobileOpen} onClose={onMobileClose} />
+        {/* Backdrop — z-50 so it covers the bottom nav */}
         {mobileOpen && (
           <div
-            className="fixed inset-0 bg-black/40 z-40 transition-opacity"
+            className="fixed inset-0 bg-black/40 z-50 transition-opacity"
             onClick={onMobileClose}
+            aria-hidden="true"
           />
         )}
         <aside
-          className={`bg-white flex flex-col h-screen fixed left-0 top-0 w-72 z-50 shadow-xl transition-transform duration-300 ${
+          className={`bg-white flex flex-col h-screen fixed left-0 top-0 w-72 z-[60] shadow-xl transition-transform duration-300 ${
             mobileOpen ? 'translate-x-0' : '-translate-x-full'
           }`}
+          aria-hidden={!mobileOpen}
+          // When the drawer is closed, pointer-events-none keeps its
+          // DOM out of the hit-test path so nothing in it can be
+          // accidentally touched.
+          style={{ pointerEvents: mobileOpen ? 'auto' : 'none' }}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-5 py-5">
@@ -550,5 +570,28 @@ export default function Sidebar({ collapsed = false, onToggle, mobileOpen = fals
       </div>
     </aside>
   )
+}
+
+// ─── MobileDrawerSideEffects ────────────────────────────────────────────────
+// Headless helper that owns two cross-cutting behaviors for the mobile drawer:
+//   - Body-scroll lock while open (prevents swipes on the page behind from
+//     firing page-level actions).
+//   - Esc key closes the drawer (parity with desktop modal behavior).
+// Rendered once inside the mobile branch; renders nothing.
+function MobileDrawerSideEffects({ open, onClose }) {
+  useEffect(() => {
+    if (!open) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const handleKey = (e) => {
+      if (e.key === 'Escape' && onClose) onClose()
+    }
+    window.addEventListener('keydown', handleKey)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('keydown', handleKey)
+    }
+  }, [open, onClose])
+  return null
 }
 

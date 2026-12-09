@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AuthProvider } from './contexts/AuthContext'
 import { ViewModeProvider, useViewMode } from './contexts/ViewModeContext'
 import { AudienceProvider } from './contexts/AudienceContext'
@@ -111,6 +111,16 @@ function AppShell({ children }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { mobileMode } = useViewMode()
+  const location = useLocation()
+
+  // Any route change — tap, back/forward button, programmatic redirect —
+  // force-closes the mobile hamburger drawer. Without this the drawer
+  // stays open after a nav tap, and the next tap can land on a drawer
+  // item instead of the page the user just landed on (the glitch Roman
+  // saw).
+  useEffect(() => {
+    setMobileMenuOpen(false)
+  }, [location.pathname])
 
   if (mobileMode) {
     // Mobile mode = mobile chrome (hamburger toolbar, slide-out sidebar,
