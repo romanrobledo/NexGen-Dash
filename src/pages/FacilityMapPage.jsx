@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   Send,
   UsersRound,
+  Users,
+  GraduationCap,
   Baby,
   Plus,
   Trash2,
@@ -115,7 +117,7 @@ const TEACHER_STATUSES = [
   { key: 'sick',     label: 'Sick',     tone: 'red' },
 ]
 
-export default function FacilityMapPage() {
+export default function FacilityMapPage({ adminHomeMode = false } = {}) {
   const { mobileMode } = useViewMode()
   const navigate = useNavigate()
   const { rooms, loading: roomsLoading, error: roomsError } = useClassrooms()
@@ -584,35 +586,74 @@ export default function FacilityMapPage() {
         </button>
       </div>
 
-      {/* Totals strip */}
+      {/* Totals strip — admin Home swaps the Room/Family incident pair for
+          a Teachers + Total Enrolled pair; the incidents live in their own
+          section below the map, with Add buttons under each tile. */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-        <TotalStat
-          icon={UsersRound}
-          label="Teacher Aides"
-          value={totals.aides}
-        />
-        <TotalStat
-          icon={Baby}
-          label="Children present"
-          value={totals.kidsPresent}
-          subValue={
-            totals.enrolledTotal > 0
-              ? `of ${totals.enrolledTotal} enrolled${totals.enrolledAbsent > 0 ? ` · ${totals.enrolledAbsent} absent` : ''}`
-              : undefined
-          }
-        />
-        <TotalStat
-          icon={AlertTriangle}
-          label="Room incidents"
-          value={totals.roomIncidents}
-          tone={totals.roomIncidents > 0 ? 'orange' : 'default'}
-        />
-        <TotalStat
-          icon={AlertTriangle}
-          label="Family incidents"
-          value={totals.familyIncidents}
-          tone={totals.familyIncidents > 0 ? 'red' : 'default'}
-        />
+        {adminHomeMode ? (
+          <>
+            <TotalStat
+              icon={GraduationCap}
+              label="Teachers"
+              value={totals.designatedTeachersPresent}
+              subValue={
+                totals.designatedTeachersAbsent > 0
+                  ? `${totals.designatedTeachersAbsent} absent`
+                  : undefined
+              }
+            />
+            <TotalStat
+              icon={UsersRound}
+              label="Teacher Aides"
+              value={totals.aides}
+            />
+            <TotalStat
+              icon={Baby}
+              label="Children present"
+              value={totals.kidsPresent}
+              subValue={
+                totals.enrolledAbsent > 0
+                  ? `${totals.enrolledAbsent} absent`
+                  : undefined
+              }
+            />
+            <TotalStat
+              icon={Users}
+              label="Total enrolled"
+              value={totals.enrolledTotal}
+            />
+          </>
+        ) : (
+          <>
+            <TotalStat
+              icon={UsersRound}
+              label="Teacher Aides"
+              value={totals.aides}
+            />
+            <TotalStat
+              icon={Baby}
+              label="Children present"
+              value={totals.kidsPresent}
+              subValue={
+                totals.enrolledTotal > 0
+                  ? `of ${totals.enrolledTotal} enrolled${totals.enrolledAbsent > 0 ? ` · ${totals.enrolledAbsent} absent` : ''}`
+                  : undefined
+              }
+            />
+            <TotalStat
+              icon={AlertTriangle}
+              label="Room incidents"
+              value={totals.roomIncidents}
+              tone={totals.roomIncidents > 0 ? 'orange' : 'default'}
+            />
+            <TotalStat
+              icon={AlertTriangle}
+              label="Family incidents"
+              value={totals.familyIncidents}
+              tone={totals.familyIncidents > 0 ? 'red' : 'default'}
+            />
+          </>
+        )}
       </div>
 
       {/* Floor plan — shows a loading state while Supabase resolves, an
@@ -645,52 +686,79 @@ export default function FacilityMapPage() {
           entriesByRoom={entriesByRoom}
           healthByRoom={healthByRoom}
           onRoomClick={(roomNumber) => setOpenRoomNumber(roomNumber)}
+          compact={adminHomeMode}
         />
+      )}
+
+      {/* Admin Home — incident overview with Add shortcuts. The counts come
+          from the same daily state the full Facility page uses; Add opens
+          the existing per-report surfaces where the actual forms live. */}
+      {adminHomeMode && (
+        <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <IncidentShortcutCard
+            label="Room incidents"
+            value={totals.roomIncidents}
+            tone={totals.roomIncidents > 0 ? 'orange' : 'default'}
+            ctaLabel="Add Room Incident"
+            onClick={() => navigate('/report/classroom')}
+          />
+          <IncidentShortcutCard
+            label="Family incidents"
+            value={totals.familyIncidents}
+            tone={totals.familyIncidents > 0 ? 'red' : 'default'}
+            ctaLabel="Add Family Incident"
+            onClick={() => navigate('/report/family')}
+          />
+        </div>
       )}
 
       {/* Roster cohorts — kids grouped by enrollment status. Active is the
           full-roster shortcut; Incoming and Departing are the two planning
           cohorts. Alumni are tracked in a separate sheet on the office
-          side, not surfaced here. */}
-      <div className="mt-5">
-        <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 mb-2">
-          Roster Cohorts
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <CohortTile
-            label="Active"
-            sublabel="Currently enrolled"
-            count={cohortCounts.active}
-            icon={UsersRound}
-            accent="indigo"
-            onClick={() => setOpenCohort('active')}
-          />
-          <CohortTile
-            label="Incoming"
-            sublabel="Coming soon"
-            count={cohortCounts.incoming}
-            icon={LogIn}
-            accent="emerald"
-            onClick={() => setOpenCohort('incoming')}
-          />
-          <CohortTile
-            label="Departing"
-            sublabel="Leaving this period"
-            count={cohortCounts.departing}
-            icon={LogOut}
-            accent="amber"
-            onClick={() => setOpenCohort('departing')}
-          />
+          side, not surfaced here. Hidden on admin Home per Roman — the
+          cohort/roster view is for sales/dev. */}
+      {!adminHomeMode && (
+        <div className="mt-5">
+          <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 mb-2">
+            Roster Cohorts
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <CohortTile
+              label="Active"
+              sublabel="Currently enrolled"
+              count={cohortCounts.active}
+              icon={UsersRound}
+              accent="indigo"
+              onClick={() => setOpenCohort('active')}
+            />
+            <CohortTile
+              label="Incoming"
+              sublabel="Coming soon"
+              count={cohortCounts.incoming}
+              icon={LogIn}
+              accent="emerald"
+              onClick={() => setOpenCohort('incoming')}
+            />
+            <CohortTile
+              label="Departing"
+              sublabel="Leaving this period"
+              count={cohortCounts.departing}
+              icon={LogOut}
+              accent="amber"
+              onClick={() => setOpenCohort('departing')}
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Students roster — moved onto the Facility page per Roman 2026-11-18
           when the standalone Students sidebar entry was retired. The Family
           & Parent Incidents + Submit Facility Report sections that used to
           live here moved to the new Report menu (/report/family + /report/
           facility). Dead state (familyIncidents, submittedInfo, submit modal
-          handlers) stays in this file for now until a cleanup pass. */}
-      <RosterPage />
+          handlers) stays in this file for now until a cleanup pass.
+          Hidden on admin Home — admins see facility stats, not the per-child roster. */}
+      {!adminHomeMode && <RosterPage />}
 
       {/* Room detail drawer */}
       <RoomDetailDrawer
@@ -829,6 +897,31 @@ function TotalStat({ icon: Icon, label, value, tone = 'default', subValue }) {
           {subValue}
         </p>
       )}
+    </div>
+  )
+}
+
+function IncidentShortcutCard({ label, value, tone = 'default', ctaLabel, onClick }) {
+  const tones = {
+    default: { text: 'text-gray-900',  bar: 'bg-gray-100 text-gray-700 hover:bg-gray-200' },
+    orange:  { text: 'text-orange-600', bar: 'bg-orange-100 text-orange-800 hover:bg-orange-200' },
+    red:     { text: 'text-red-600',    bar: 'bg-red-100 text-red-800 hover:bg-red-200' },
+  }
+  const t = tones[tone]
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-3 flex flex-col">
+      <div className="flex items-center gap-2 text-gray-400 mb-1">
+        <AlertTriangle className="w-3.5 h-3.5" />
+        <p className="text-[10px] uppercase tracking-wider font-semibold">{label}</p>
+      </div>
+      <p className={`text-2xl font-bold tabular-nums mb-3 ${t.text}`}>{value}</p>
+      <button
+        onClick={onClick}
+        className={`mt-auto inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-xs font-semibold transition-colors ${t.bar}`}
+      >
+        <Plus className="w-3.5 h-3.5" />
+        {ctaLabel}
+      </button>
     </div>
   )
 }

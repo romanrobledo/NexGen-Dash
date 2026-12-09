@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Baby,
   Smile,
@@ -124,7 +125,56 @@ const HEALTH_PILL = {
   gray:    'bg-gray-50 text-gray-500 border-gray-200',
 }
 
-export default function FacilityFloorPlan({ rooms, entriesByRoom, healthByRoom, onRoomClick }) {
+/**
+ * Measures its wrapper and uses a CSS transform to scale the inner
+ * natural-size content down to fit the available width. When disabled,
+ * passes children through unchanged (just the usual horizontal-scroll
+ * wrapper). Used by Admin Home so the whole floor plan fits a phone
+ * viewport without a horizontal pan while every tile's own markup stays
+ * identical to the full-size map (one source of truth for the tile UX).
+ */
+function CompactScaler({ enabled, children }) {
+  const wrapRef = useRef(null)
+  const innerRef = useRef(null)
+  const [scale, setScale] = useState(1)
+  const [scaledH, setScaledH] = useState(null)
+
+  useLayoutEffect(() => {
+    if (!enabled) return
+    function measure() {
+      const wrap = wrapRef.current
+      const inner = innerRef.current
+      if (!wrap || !inner) return
+      const avail = wrap.clientWidth
+      const natural = inner.scrollWidth
+      if (!avail || !natural) return
+      const next = Math.min(1, avail / natural)
+      setScale(next)
+      setScaledH(inner.scrollHeight * next)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    if (wrapRef.current) ro.observe(wrapRef.current)
+    window.addEventListener('resize', measure)
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
+  }, [enabled])
+
+  if (!enabled) {
+    return <div className="overflow-x-auto -mx-1 px-1">{children}</div>
+  }
+  return (
+    <div ref={wrapRef} style={{ height: scaledH ?? undefined, overflow: 'hidden' }}>
+      <div
+        ref={innerRef}
+        style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: 'max-content' }}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export default function FacilityFloorPlan({ rooms, entriesByRoom, healthByRoom, onRoomClick, compact = false }) {
   const { mobileMode } = useViewMode()
   const summary = summarizeEnrollment(rooms)
 
@@ -158,7 +208,12 @@ export default function FacilityFloorPlan({ rooms, entriesByRoom, healthByRoom, 
       {/* Map — horizontal scroll on narrow screens so the spatial layout is
           preserved rather than collapsing to a vertical list. On mobile it's
           expected to swipe sideways to see the whole building. */}
-      <div className="overflow-x-auto -mx-1 px-1">
+      {/* In compact mode the full map renders at its natural 900px width
+          but is CSS-scaled down so it fits the viewport without any
+          horizontal pan. Transform doesn't affect layout, so the outer
+          clipper gets an explicit scaled height to keep the surrounding
+          page flow correct. */}
+      <CompactScaler enabled={compact}>
         <div
           className="grid gap-2 min-w-[900px]"
           style={{
@@ -199,7 +254,7 @@ export default function FacilityFloorPlan({ rooms, entriesByRoom, healthByRoom, 
             )
           })}
         </div>
-      </div>
+      </CompactScaler>
 
       {/* Legend */}
       <div className="mt-3 flex items-center gap-3 flex-wrap text-[10px] text-gray-400">
