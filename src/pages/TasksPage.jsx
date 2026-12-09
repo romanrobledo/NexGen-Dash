@@ -28,17 +28,17 @@ import { useTasks } from '../hooks/useTasks'
  */
 
 const STATUS_TILES = [
-  { key: 'in_process', label: 'In Process', icon: Activity,     accent: 'blue'   },
-  { key: 'reviewing',  label: 'Reviewing',  icon: Clock3,       accent: 'purple' },
-  { key: 'on_hold',    label: 'On Hold',    icon: Pause,        accent: 'amber'  },
-  { key: 'complete',   label: 'Complete',   icon: CheckCircle2, accent: 'emerald'},
+  { key: 'in_process', label: 'In Process', sublabel: 'Active today',     icon: Activity,     accent: 'blue'   },
+  { key: 'reviewing',  label: 'Reviewing',  sublabel: 'Awaiting review',  icon: Clock3,       accent: 'purple' },
+  { key: 'on_hold',    label: 'On Hold',    sublabel: 'Paused for later', icon: Pause,        accent: 'amber'  },
+  { key: 'complete',   label: 'Complete',   sublabel: 'Wrapped up',       icon: CheckCircle2, accent: 'emerald'},
 ]
 
 const STATUS_ACCENTS = {
-  blue:    { card: 'bg-blue-50 border-blue-100',       text: 'text-blue-700',    icon: 'text-blue-500',    dot: 'bg-blue-500'    },
-  purple:  { card: 'bg-purple-50 border-purple-100',   text: 'text-purple-700',  icon: 'text-purple-500',  dot: 'bg-purple-500'  },
-  amber:   { card: 'bg-amber-50 border-amber-100',     text: 'text-amber-700',   icon: 'text-amber-500',   dot: 'bg-amber-500'   },
-  emerald: { card: 'bg-emerald-50 border-emerald-100', text: 'text-emerald-700', icon: 'text-emerald-500', dot: 'bg-emerald-500' },
+  blue:    { cardBg: 'bg-gradient-to-br from-blue-50 to-blue-100/60',       border: 'border-blue-200/60',    num: 'text-blue-700',    chip: 'bg-white/80 text-blue-600',    ring: 'ring-blue-500' },
+  purple:  { cardBg: 'bg-gradient-to-br from-purple-50 to-purple-100/60',   border: 'border-purple-200/60',  num: 'text-purple-700',  chip: 'bg-white/80 text-purple-600',  ring: 'ring-purple-500' },
+  amber:   { cardBg: 'bg-gradient-to-br from-amber-50 to-amber-100/60',     border: 'border-amber-200/60',   num: 'text-amber-700',   chip: 'bg-white/80 text-amber-600',   ring: 'ring-amber-500' },
+  emerald: { cardBg: 'bg-gradient-to-br from-emerald-50 to-emerald-100/60', border: 'border-emerald-200/60', num: 'text-emerald-700', chip: 'bg-white/80 text-emerald-600', ring: 'ring-emerald-500' },
 }
 
 export default function TasksPage() {
@@ -97,25 +97,25 @@ export default function TasksPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Welcome header */}
       <div className="flex items-center gap-3">
         <div
-          className="w-11 h-11 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0 shadow-sm"
           style={{ backgroundColor: staff?.avatar_color || '#6b7280' }}
         >
           {(staff?.first_name?.[0] || '') + (staff?.last_name?.[0] || '')}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-base font-bold text-gray-900 truncate">{greetingName}</p>
-          <p className="text-xs text-gray-400">Welcome back</p>
+          <p className="text-[11px] uppercase tracking-wider font-bold text-gray-400">Welcome back</p>
+          <p className="text-lg font-bold text-gray-900 truncate leading-tight">{greetingName}</p>
         </div>
       </div>
 
       {/* Task Category — horizontal scroll */}
       <section>
-        <div className="flex items-baseline justify-between mb-2">
-          <h2 className="text-sm font-bold text-gray-900">Task Category</h2>
+        <div className="flex items-end justify-between mb-3">
+          <h2 className="text-base font-bold text-gray-900">Task Category</h2>
           <button
             className="text-xs font-semibold text-blue-600 hover:text-blue-700"
             onClick={() => { setSelectedPriority(null); setSelectedStatus('in_process') }}
@@ -123,7 +123,7 @@ export default function TasksPage() {
             View All
           </button>
         </div>
-        <div className="flex gap-3 overflow-x-auto -mx-4 px-4 pb-1 snap-x">
+        <div className="flex gap-3 overflow-x-auto -mx-4 px-4 pb-2 snap-x">
           {prioRollups.length === 0 ? (
             <EmptyCard note="No priorities yet. Create one on the Targets page." />
           ) : (
@@ -144,8 +144,8 @@ export default function TasksPage() {
 
       {/* Task Overview — 4 status tiles */}
       <section>
-        <div className="flex items-baseline justify-between mb-2">
-          <h2 className="text-sm font-bold text-gray-900">Task Overview</h2>
+        <div className="flex items-end justify-between mb-3">
+          <h2 className="text-base font-bold text-gray-900">Task Overview</h2>
           {(selectedStatus || selectedPriority) && (
             <button
               className="text-xs font-semibold text-gray-500 hover:text-gray-700"
@@ -167,21 +167,18 @@ export default function TasksPage() {
                 onClick={() => {
                   setSelectedStatus(active ? null : tile.key)
                 }}
-                className={`${a.card} rounded-2xl p-4 text-left border transition-shadow ${
-                  active ? 'ring-2 ring-offset-1 ring-current ' + a.text : 'hover:shadow-sm'
+                className={`${a.cardBg} ${a.border} rounded-2xl p-4 text-left border transition-all ${
+                  active ? 'ring-2 ring-offset-2 ' + a.ring : 'hover:shadow-md shadow-sm'
                 }`}
               >
-                <div className="flex items-center justify-between mb-3">
-                  <Icon className={`w-5 h-5 ${a.icon}`} />
-                  <span className={`text-xl font-bold tabular-nums ${a.text}`}>{count}</span>
+                <div className="flex items-start justify-between mb-4">
+                  <div className={`w-9 h-9 rounded-xl ${a.chip} flex items-center justify-center shadow-sm`}>
+                    <Icon className="w-4.5 h-4.5" />
+                  </div>
+                  <span className={`text-2xl font-black tabular-nums ${a.num} leading-none`}>{count}</span>
                 </div>
-                <p className="text-sm font-bold text-gray-900">{tile.label}</p>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {tile.key === 'in_process' && 'tasks active today'}
-                  {tile.key === 'reviewing'  && 'awaiting review'}
-                  {tile.key === 'on_hold'    && 'paused for later'}
-                  {tile.key === 'complete'   && 'wrapped up'}
-                </p>
+                <p className="text-sm font-bold text-gray-900 leading-tight">{tile.label}</p>
+                <p className="text-[11px] text-gray-500 mt-0.5">{tile.sublabel}</p>
               </button>
             )
           })}
@@ -240,33 +237,56 @@ function PriorityCard({ rollup, active, onClick }) {
   return (
     <button
       onClick={onClick}
-      className={`shrink-0 w-56 snap-start rounded-2xl p-4 text-left border-2 transition-all ${
-        active ? 'border-current' : 'border-transparent'
+      className={`shrink-0 w-52 snap-start rounded-2xl p-4 text-left transition-all border shadow-sm ${
+        active ? 'ring-2 ring-offset-2' : 'hover:shadow-md border-transparent'
       }`}
-      style={{ backgroundColor: color + '14', color }}
+      style={{
+        background: `linear-gradient(135deg, ${color}18 0%, ${color}0a 100%)`,
+        borderColor: active ? color : undefined,
+        ['--tw-ring-color']: color,
+      }}
     >
-      <div className="flex items-center justify-between mb-1">
+      {/* Top row — priority chip + percentage */}
+      <div className="flex items-center justify-between mb-3">
         <span
-          className="inline-flex items-center justify-center text-[11px] font-bold px-2 py-0.5 rounded-md text-white"
+          className="inline-flex items-center justify-center text-[10px] font-black px-2 py-1 rounded-lg text-white tracking-wide shadow-sm"
           style={{ backgroundColor: color }}
         >
           {priority.code}
         </span>
-        <span className="text-xs font-semibold text-gray-700 tabular-nums">{pct}%</span>
+        <span
+          className="text-xs font-bold tabular-nums"
+          style={{ color }}
+        >
+          {pct}%
+        </span>
       </div>
-      <p className="text-sm font-bold text-gray-900 leading-snug line-clamp-2 mb-2">
+
+      {/* Priority name */}
+      <p className="text-sm font-bold text-gray-900 leading-snug line-clamp-2 min-h-[2.5rem] mb-3">
         {priority.name}
       </p>
-      {/* Progress bar */}
-      <div className="w-full h-1.5 rounded-full bg-white/70 overflow-hidden">
+
+      {/* Progress bar — thicker + rounded */}
+      <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden shadow-inner">
         <div
-          className="h-full rounded-full"
-          style={{ width: `${pct}%`, backgroundColor: color }}
+          className="h-full rounded-full transition-all"
+          style={{
+            width: `${pct}%`,
+            background: `linear-gradient(90deg, ${color} 0%, ${color}cc 100%)`,
+          }}
         />
       </div>
-      <p className="text-[11px] text-gray-500 mt-2">
-        {done} of {total} tasks done
-      </p>
+
+      {/* Count row */}
+      <div className="flex items-center justify-between mt-2.5">
+        <p className="text-[11px] font-semibold text-gray-600 tabular-nums">
+          {done}/{total} tasks
+        </p>
+        <p className="text-[11px] text-gray-400">
+          {total === 0 ? 'none yet' : done === total ? 'done' : 'in progress'}
+        </p>
+      </div>
     </button>
   )
 }
