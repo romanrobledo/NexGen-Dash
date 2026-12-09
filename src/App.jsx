@@ -126,7 +126,7 @@ function AppShell({ children }) {
           mobileOpen={mobileMenuOpen}
           onMobileClose={() => setMobileMenuOpen(false)}
         />
-        <TopToolbar onMenuToggle={() => setMobileMenuOpen(true)} />
+        <TopToolbar />
         <main className="flex-1 p-4 pb-20">
           {children}
         </main>
