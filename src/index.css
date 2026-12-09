@@ -27,7 +27,12 @@ body.keyboard-open nav[aria-label="Bottom navigation"] {
   display: none;
 }
 :root {
-  --app-height: 100dvh;
+  /* Defaults so pages don't break when the hook isn't mounted. The hook
+     overrides --vvh / --vvt / --kb-inset-bottom with live values from
+     visualViewport. */
+  --vvh: 100dvh;
+  --vvt: 0px;
+  --kb-inset-bottom: 0px;
   /* Height of the fixed MobileBottomNav. Pages that fill the viewport
      subtract this so their content isn't covered. The `keyboard-open`
      state flips this to zero since the nav is hidden. */

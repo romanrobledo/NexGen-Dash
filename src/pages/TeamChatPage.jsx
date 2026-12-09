@@ -49,10 +49,12 @@ export default function TeamChatPage() {
   // On mobile, keep the layout in sync with the visualViewport so the
   // composer tracks the on-screen keyboard and the bottom nav gets out
   // of the way only while the keyboard is up. useKeyboardInsetSync
-  // writes --app-height and toggles body.keyboard-open; the chat
-  // container reads --app-height, and index.css hides the bottom nav
-  // whenever keyboard-open is set.
-  useKeyboardInsetSync(mobileMode && !!selectedRoomId)
+  // writes --vvh/--vvt/--kb-inset-bottom and toggles body.keyboard-open;
+  // the chat container reads them, and index.css hides the bottom nav
+  // whenever keyboard-open is set. Enabled across the whole mobile
+  // chat page (both list + thread), so tapping the search bar also
+  // hides the nav instead of leaving it sandwiched above the keyboard.
+  useKeyboardInsetSync(mobileMode)
 
   const visibleRooms = useMemo(() => {
     let r = rooms
@@ -486,16 +488,22 @@ function highlightMatch(text, q) {
 // scroll region stretches and composer anchors at the bottom.
 
 function MobileThreadView({ room, me, onBack }) {
-  // Height tracks --app-height (visualViewport) MINUS the top toolbar
-  // (56px) and the bottom nav (--mobile-nav-h, defined in index.css).
-  // When the keyboard is open, body.keyboard-open flips --mobile-nav-h
-  // to 0 (the nav is hidden), so the composer lands right at the
-  // keyboard's top edge. When closed, we reserve the nav's 64px so the
-  // composer sits just above it instead of being covered.
+  // Pinned to the *visual* viewport so the composer always sits at the
+  // keyboard's top edge instead of floating in the middle. iOS Safari's
+  // `position: fixed; bottom: 0` anchors to the LAYOUT viewport (behind
+  // the keyboard), so we use top + height instead:
+  //   top    = 56 (top toolbar) + vvt (any scroll iOS did to show the input)
+  //   height = vvh (visualViewport.height) - 56 - mobile-nav-h
+  //            (nav-h is 64 with keyboard closed, 0 with it open)
+  // Everything inside flows normally; the composer is the last child,
+  // so it lands exactly at the visualViewport bottom edge.
   return (
     <div
-      className="-m-4 flex flex-col bg-white"
-      style={{ height: 'calc(var(--app-height, 100dvh) - 56px - var(--mobile-nav-h, 64px))' }}
+      className="fixed inset-x-0 z-40 flex flex-col bg-white"
+      style={{
+        top: 'calc(56px + var(--vvt, 0px))',
+        height: 'calc(var(--vvh, 100dvh) - 56px - var(--mobile-nav-h, 64px))',
+      }}
     >
       <Thread room={room} me={me} onBack={onBack} />
     </div>
@@ -734,42 +742,62 @@ function Thread({ room, me, onBack }) {
 // ── MessageActionSheet ──────────────────────────────────────────────────────
 
 function MessageActionSheet({ msg, mine, onClose, onReact, onReply, onCopy }) {
+  // Anchor the sheet to the *visible* bottom edge, not the layout
+  // bottom. On iOS Safari, `bottom: 0` sits behind the keyboard; we
+  // offset by --kb-inset-bottom so the sheet rises above it.
+  //
+  // We also cap the height to the visualViewport minus 60px of top
+  // breathing room and make the body scroll internally — that way the
+  // Reply / Copy / Delete / Cancel row can never clip off-screen when
+  // the viewport is short (Safari with URL bar + keyboard up).
   return (
     <>
+      <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose} />
       <div
-        className="fixed inset-0 bg-black/40 z-40"
-        onClick={onClose}
-      />
-      <div
-        className="fixed left-0 right-0 bottom-0 z-50 bg-white rounded-t-2xl shadow-2xl p-3"
-        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        className="fixed left-0 right-0 z-50 bg-white rounded-t-2xl shadow-2xl p-3 flex flex-col"
+        style={{
+          bottom: 'var(--kb-inset-bottom, 0px)',
+          maxHeight: 'calc(var(--vvh, 100dvh) - 60px)',
+          paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+        }}
       >
-        {/* Quick-reactions row */}
-        <div className="flex items-center justify-around py-2 mb-2 bg-gray-50 rounded-xl">
+        {/* Quick-reactions row — grid-cols-6 gives each emoji an exact
+            1/6 slot so the last one (✅) can't get clipped off, no
+            matter the screen width. */}
+        <div className="grid grid-cols-6 gap-1 py-2 mb-2 px-1 bg-gray-50 rounded-xl">
           {QUICK_REACTIONS.map((emoji) => (
             <button
               key={emoji}
               onClick={() => onReact(emoji)}
-              className="w-11 h-11 rounded-full hover:bg-white active:bg-white active:scale-95 text-2xl inline-flex items-center justify-center transition-transform"
+              className="h-11 rounded-full hover:bg-white active:bg-white active:scale-95 text-2xl inline-flex items-center justify-center transition-transform"
             >
               {emoji}
             </button>
           ))}
         </div>
-        {/* Message preview */}
-        <div className="mb-2 px-2 py-1.5 bg-gray-50 rounded-lg">
-          <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-            {msg.sender?.full_name || 'Message'}
+
+        {/* Scrollable body — preview + actions. Flex-1 so the Cancel
+            button below stays pinned at the bottom of the sheet. */}
+        <div className="flex-1 overflow-y-auto min-h-0">
+          <div className="mb-2 px-2 py-1.5 bg-gray-50 rounded-lg">
+            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+              {msg.sender?.full_name || 'Message'}
+            </div>
+            <div className="text-xs text-gray-700 line-clamp-2">{msg.body}</div>
           </div>
-          <div className="text-xs text-gray-700 line-clamp-2">{msg.body}</div>
+          <SheetAction icon={Reply} label="Reply" onClick={onReply} />
+          <SheetAction icon={Copy}  label="Copy"  onClick={onCopy} />
+          {mine && (
+            <SheetAction
+              icon={Trash2} label="Delete" tone="danger"
+              onClick={onClose} disabled note="coming soon"
+            />
+          )}
         </div>
-        {/* Actions */}
-        <SheetAction icon={Reply}  label="Reply"  onClick={onReply} />
-        <SheetAction icon={Copy}   label="Copy"   onClick={onCopy} />
-        {mine && <SheetAction icon={Trash2} label="Delete" tone="danger" onClick={onClose} disabled note="coming soon" />}
+
         <button
           onClick={onClose}
-          className="w-full mt-2 h-11 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700"
+          className="shrink-0 w-full mt-2 h-11 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700"
         >
           Cancel
         </button>

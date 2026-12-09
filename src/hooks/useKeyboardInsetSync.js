@@ -1,18 +1,26 @@
 import { useEffect } from 'react'
 
 /**
- * useKeyboardInsetSync — keeps `--app-height` and `body.keyboard-open`
- * in sync with the visualViewport so mobile chat screens can:
- *   - pin the composer to the keyboard's top edge
- *   - hide the bottom nav while the keyboard is up, restore it when it
- *     dismisses
+ * useKeyboardInsetSync — exposes the visualViewport to CSS as three
+ * variables so mobile chrome can pin itself to what's actually visible:
  *
- * iOS Safari's `100dvh` doesn't shrink reliably on keyboard open, and
- * `position: fixed; bottom: 0` elements end up behind the keyboard.
- * visualViewport (available in iOS Safari 13+ and every modern mobile
- * browser) is the reliable signal.
+ *   --vvh              = visualViewport.height (shrinks on keyboard open)
+ *   --vvt              = visualViewport.offsetTop (non-zero when the
+ *                        page scrolls under the visible area, which iOS
+ *                        does when an input is focused)
+ *   --kb-inset-bottom  = height of the obscured region below the
+ *                        visualViewport. Equals the on-screen keyboard
+ *                        height when it's up; 0 when it's down. Use this
+ *                        to anchor sheets/bottom bars above the keyboard
+ *                        on iOS Safari, where `position: fixed; bottom:0`
+ *                        anchors to the LAYOUT viewport (behind the KB).
  *
- * Mount once per page that needs it; auto-cleans up on unmount.
+ * Also toggles `body.keyboard-open` when the keyboard delta crosses a
+ * 100px threshold so CSS can hide the mobile bottom nav.
+ *
+ * Why not just `100dvh`? iOS Safari's `dvh` tracks the layout viewport
+ * minus browser chrome but does NOT shrink when the keyboard opens.
+ * visualViewport is the only reliable signal there.
  */
 export function useKeyboardInsetSync(enabled = true) {
   useEffect(() => {
@@ -24,24 +32,32 @@ export function useKeyboardInsetSync(enabled = true) {
     const body = document.body
 
     const update = () => {
-      // Layout viewport height (stable) minus visualViewport height
-      // (shrinks when keyboard is up). A threshold of 100px cuts false
-      // positives from toolbar-collapse animations on iOS.
-      const delta = window.innerHeight - vv.height
-      const keyboardOpen = delta > 100
-      body.classList.toggle('keyboard-open', keyboardOpen)
-      root.style.setProperty('--app-height', `${vv.height}px`)
+      const h       = vv.height
+      const offTop  = vv.offsetTop
+      // The bit of the layout viewport the OS has hidden below the
+      // visualViewport — virtually always the keyboard.
+      const kbInset = Math.max(0, window.innerHeight - h - offTop)
+      const kbOpen  = kbInset > 100
+
+      root.style.setProperty('--vvh', `${h}px`)
+      root.style.setProperty('--vvt', `${offTop}px`)
+      root.style.setProperty('--kb-inset-bottom', `${kbInset}px`)
+      body.classList.toggle('keyboard-open', kbOpen)
     }
 
     vv.addEventListener('resize', update)
     vv.addEventListener('scroll', update)
+    window.addEventListener('orientationchange', update)
     update()
 
     return () => {
       vv.removeEventListener('resize', update)
       vv.removeEventListener('scroll', update)
+      window.removeEventListener('orientationchange', update)
       body.classList.remove('keyboard-open')
-      root.style.removeProperty('--app-height')
+      root.style.removeProperty('--vvh')
+      root.style.removeProperty('--vvt')
+      root.style.removeProperty('--kb-inset-bottom')
     }
   }, [enabled])
 }
