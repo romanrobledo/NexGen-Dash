@@ -848,6 +848,19 @@ export const navItems = [
       { label: 'Permissions', path: '/admin/permissions' },
     ],
   },
+  // Staff Scheduling — admin view of the staff calendar (shifts, PTO,
+  // training days). Deep-links into /calendar with the Staff Scheduling
+  // tab preselected via ?tab=staff so the page opens on the schedule
+  // view instead of the default Interviews tab. Currently renders the
+  // empty state ("Staff scheduling data hasn't been wired yet") until
+  // a schedule table exists; the menu entry is in place so Robyn can
+  // find it the moment the data lands.
+  {
+    icon: CalendarClock,
+    label: 'Staff Scheduling',
+    permissionKey: 'nav_staff_management',
+    path: '/calendar?tab=staff',
+  },
   // Notify — bulk SMS to a GHL audience. Two children, each pre-scoped
   // to a specific tag so the composer opens already locked to its
   // audience (no picker to misclick). Tag strings must match
