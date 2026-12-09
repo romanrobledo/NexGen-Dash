@@ -565,7 +565,7 @@ export default function FacilityMapPage({ adminHomeMode = false } = {}) {
         </div>
         <div className="min-w-0 flex-1">
           <h1 className={`font-bold text-gray-900 ${mobileMode ? 'text-xl' : 'text-2xl'}`}>
-            Facility
+            {adminHomeMode ? 'Home' : 'Facility'}
           </h1>
           <p className="text-sm text-gray-500">
             What's happening in every room today — tap a room to add teachers,
@@ -715,41 +715,39 @@ export default function FacilityMapPage({ adminHomeMode = false } = {}) {
       {/* Roster cohorts — kids grouped by enrollment status. Active is the
           full-roster shortcut; Incoming and Departing are the two planning
           cohorts. Alumni are tracked in a separate sheet on the office
-          side, not surfaced here. Hidden on admin Home per Roman — the
-          cohort/roster view is for sales/dev. */}
-      {!adminHomeMode && (
-        <div className="mt-5">
-          <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 mb-2">
-            Roster Cohorts
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <CohortTile
-              label="Active"
-              sublabel="Currently enrolled"
-              count={cohortCounts.active}
-              icon={UsersRound}
-              accent="indigo"
-              onClick={() => setOpenCohort('active')}
-            />
-            <CohortTile
-              label="Incoming"
-              sublabel="Coming soon"
-              count={cohortCounts.incoming}
-              icon={LogIn}
-              accent="emerald"
-              onClick={() => setOpenCohort('incoming')}
-            />
-            <CohortTile
-              label="Departing"
-              sublabel="Leaving this period"
-              count={cohortCounts.departing}
-              icon={LogOut}
-              accent="amber"
-              onClick={() => setOpenCohort('departing')}
-            />
-          </div>
+          side, not surfaced here. On admin Home this renders BELOW the
+          incidents section (handled by its placement in source order). */}
+      <div className="mt-5">
+        <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 mb-2">
+          Roster Cohorts
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <CohortTile
+            label="Active"
+            sublabel="Currently enrolled"
+            count={cohortCounts.active}
+            icon={UsersRound}
+            accent="indigo"
+            onClick={() => setOpenCohort('active')}
+          />
+          <CohortTile
+            label="Incoming"
+            sublabel="Coming soon"
+            count={cohortCounts.incoming}
+            icon={LogIn}
+            accent="emerald"
+            onClick={() => setOpenCohort('incoming')}
+          />
+          <CohortTile
+            label="Departing"
+            sublabel="Leaving this period"
+            count={cohortCounts.departing}
+            icon={LogOut}
+            accent="amber"
+            onClick={() => setOpenCohort('departing')}
+          />
         </div>
-      )}
+      </div>
 
       {/* Students roster — moved onto the Facility page per Roman 2026-11-18
           when the standalone Students sidebar entry was retired. The Family
