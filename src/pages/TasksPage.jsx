@@ -10,7 +10,6 @@ import {
   Loader2,
   Plus,
 } from 'lucide-react'
-import { useViewMode } from '../contexts/ViewModeContext'
 import { useAuth } from '../contexts/AuthContext'
 import { usePriorities } from '../hooks/usePriorities'
 import { useTasks } from '../hooks/useTasks'
@@ -46,7 +45,6 @@ const STATUS_ACCENTS = {
 export default function TasksPage() {
   const navigate = useNavigate()
   const { staff } = useAuth()
-  const { mobileMode } = useViewMode()
   const { priorities, loading: prioritiesLoading } = usePriorities()
   const { tasks, loading: tasksLoading } = useTasks()
 
@@ -113,16 +111,14 @@ export default function TasksPage() {
           <p className="text-[11px] uppercase tracking-wider font-bold text-gray-400">Welcome back</p>
           <p className="text-lg font-bold text-gray-900 truncate leading-tight">{greetingName}</p>
         </div>
-        {/* Desktop-only inline button — mobile uses the FAB at the bottom */}
-        {!mobileMode && (
-          <button
-            onClick={() => navigate('/targets/submit')}
-            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            New Task
-          </button>
-        )}
+        {/* New Task — anchored in the header for both mobile and desktop */}
+        <button
+          onClick={() => navigate('/targets/submit')}
+          className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl text-xs font-bold bg-blue-600 text-white hover:bg-blue-700 shadow-sm shadow-blue-600/20 shrink-0"
+        >
+          <Plus className="w-4 h-4" />
+          New Task
+        </button>
       </div>
 
       {/* Task Category — horizontal scroll */}
@@ -237,20 +233,6 @@ export default function TasksPage() {
         <p className="text-center text-xs text-gray-400 italic">
           Tap a category or status tile above to see tasks.
         </p>
-      )}
-
-      {/* Mobile FAB — floats above the bottom nav. Routes to the existing
-          submit page, which has the full task-creation form wired up. */}
-      {mobileMode && (
-        <button
-          onClick={() => navigate('/targets/submit')}
-          className="fixed right-4 z-30 inline-flex items-center gap-1.5 h-12 px-4 rounded-full bg-blue-600 text-white font-bold text-sm shadow-lg shadow-blue-600/30 active:bg-blue-700"
-          style={{ bottom: 'calc(env(safe-area-inset-bottom) + 72px)' }}
-          aria-label="New task"
-        >
-          <Plus className="w-5 h-5" />
-          New Task
-        </button>
       )}
     </div>
   )
