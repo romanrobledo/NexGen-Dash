@@ -70,6 +70,7 @@ import TargetTaskDashboardPage from './pages/TargetTaskDashboardPage'
 import TargetTaskSubmitPage from './pages/TargetTaskSubmitPage'
 import TargetsProgressPage from './pages/TargetsProgressPage'
 import TasksPage from './pages/TasksPage'
+import TaskDetailPage from './pages/TaskDetailPage'
 import TrainingCategoryPage from './pages/TrainingCategoryPage'
 import AdminPanelPage from './pages/AdminPanelPage'
 import OperatingSystemPage from './pages/OperatingSystemPage'
@@ -170,6 +171,7 @@ function App() {
                 <Route path="/targets" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><TargetTaskDashboardPage /></ProtectedRoute>} />
                 <Route path="/targets/progress" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><TargetsProgressPage /></ProtectedRoute>} />
                 <Route path="/targets/tasks" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><TasksPage /></ProtectedRoute>} />
+                <Route path="/targets/tasks/:id" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><TaskDetailPage /></ProtectedRoute>} />
                 <Route path="/targets/submit" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><TargetTaskSubmitPage /></ProtectedRoute>} />
                 <Route path="/ai-chat" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><AIChatPage /></ProtectedRoute>} />
                 <Route path="/operating-system" element={<OperatingSystemPage />} />
