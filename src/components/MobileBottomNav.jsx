@@ -3,7 +3,7 @@ import {
   Home,
   MessageSquare,
   CheckSquare,
-  Menu,
+  Calendar,
 } from 'lucide-react'
 
 /**
@@ -11,27 +11,24 @@ import {
  * Rendered only when mobileMode is true (see AppShell in App.jsx).
  *
  * Four tabs, same for every role (dev/admin/sales/user):
- *   Home  → /
- *   Chat  → /team-chat
- *   Tasks → /targets/tasks
- *   Menu  → opens the full sidebar as a slide-over drawer (no route
- *           change — just invokes onMenuOpen)
+ *   Home     → /
+ *   Chat     → /team-chat
+ *   Tasks    → /targets/tasks
+ *   Calendar → /calendar  (admins see staff scheduling, candidate
+ *              interviews, tours & enrollment toggles)
  *
- * The sidebar isn't a persistent left panel on mobile — the Menu tab is
- * how users reach everything else in the nav. Per-role filtering of the
- * drawer's contents still applies (see AudienceContext).
+ * The sidebar lives behind the hamburger on the top toolbar, not down
+ * here anymore.
  */
 
 const MOBILE_TABS = [
-  { label: 'Home',  icon: Home,            path: '/',               exact: true },
-  { label: 'Chat',  icon: MessageSquare,   path: '/team-chat',      matchPrefix: ['/team-chat'] },
-  { label: 'Tasks', icon: CheckSquare,     path: '/targets/tasks',  matchPrefix: ['/targets/tasks'] },
-  // Menu is special — no path, no active state. Clicking opens the
-  // slide-over sidebar drawer managed by the parent AppShell.
-  { label: 'Menu',  icon: Menu,            kind: 'menu' },
+  { label: 'Home',     icon: Home,            path: '/',               exact: true },
+  { label: 'Chat',     icon: MessageSquare,   path: '/team-chat',      matchPrefix: ['/team-chat'] },
+  { label: 'Tasks',    icon: CheckSquare,     path: '/targets/tasks',  matchPrefix: ['/targets/tasks'] },
+  { label: 'Calendar', icon: Calendar,        path: '/calendar',       matchPrefix: ['/calendar'] },
 ]
 
-export default function MobileBottomNav({ onMenuOpen }) {
+export default function MobileBottomNav() {
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -43,12 +40,9 @@ export default function MobileBottomNav({ onMenuOpen }) {
     >
       <div className="flex items-stretch justify-around">
         {MOBILE_TABS.map((item) => {
-          const active = item.kind === 'menu' ? false : isActive(location.pathname, item)
+          const active = isActive(location.pathname, item)
           const Icon = item.icon
-          const handleClick = () => {
-            if (item.kind === 'menu') onMenuOpen?.()
-            else navigate(item.path)
-          }
+          const handleClick = () => navigate(item.path)
           return (
             <button
               key={item.label}

@@ -1,270 +1,391 @@
-import { useState, useEffect } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   CalendarDays,
-  School,
   Users,
-  Sparkles,
-  ExternalLink,
+  UserPlus,
+  Home as HomeIcon,
+  ChevronLeft,
+  ChevronRight,
   Info,
-  Link2,
-  Check,
+  Loader2,
 } from 'lucide-react'
+import { supabase } from '../lib/supabase'
 import { useViewMode } from '../contexts/ViewModeContext'
-import CalendarMonthView from '../components/CalendarMonthView'
 
 /**
- * Calendars landing page — `/calendar`.
+ * Calendar — `/calendar`. Admin-oriented per Roman 2026-12-09: three
+ * toggles across the top (Staff Scheduling, Candidate Interviews, Tours
+ * & Enrollment), a month grid with event dots, and an upcoming-events
+ * list below.
  *
- * Two distinct kinds of calendars live here, split by the `type` field on
- * each entry:
- *
- *   1. `type: 'sync'` — Google Calendar Sync. The one and only tab that
- *      connects to an external Google account via OAuth. Its embed shows
- *      the linked user's Google Calendar. Read-only from the app's
- *      perspective (events are managed in Google).
- *
- *   2. everything else — School / Staff / Events. Fully in-app calendars.
- *      Their events live in Supabase (schema TBD) and are created/edited
- *      here by staff. No Google connection required. Each will get its
- *      own month/week view + event CRUD UI in a follow-up.
- *
- * Right now every tab renders a placeholder because neither the Google
- * OAuth nor the in-app calendar UI is built yet — but the placeholders are
- * distinct so it's obvious which piece is missing (auth wiring vs the
- * calendar UI itself).
+ * Data sources per tab:
+ *   - Staff Scheduling   → no DB table yet; renders a "coming soon"
+ *                           empty state so the surface exists for the
+ *                           future schema without faking data.
+ *   - Candidate Interviews → public.interviews (scheduled_at + name).
+ *   - Tours & Enrollment  → public.tours (scheduled_at) + public
+ *                            .enrollments (start_date / created_at) in
+ *                            one merged stream.
  */
 
-const CALENDARS = [
-  // The only Google-connected tab. OAuth flow lives here; the embed shows
-  // the linked user's Google Calendar (external, read-only from the app).
-  {
-    key: 'sync',
-    type: 'sync',
-    label: 'Google Calendar Sync',
-    subtitle: 'Connect a Google account to view its calendar here',
-    icon: Link2,
-    accent: 'violet',
-  },
-  // The three below are in-app calendars — their events are stored in
-  // Supabase and edited here by staff. They are NOT populated by the Google
-  // Sync tab; each has its own event store and UI.
-  {
-    key: 'school',
-    type: 'internal',
-    label: 'School Calendar',
-    subtitle: 'Term dates, closures, and school-wide events',
-    icon: School,
-    accent: 'indigo',
-  },
-  {
-    key: 'staff',
-    type: 'internal',
-    label: 'Staff Calendar',
-    subtitle: 'Shifts, PTO, training days, and staff meetings',
-    icon: Users,
-    accent: 'emerald',
-  },
-  {
-    key: 'events',
-    type: 'internal',
-    label: 'Events',
-    subtitle: 'Family events, community outreach, one-offs',
-    icon: Sparkles,
-    accent: 'amber',
-  },
+const TABS = [
+  { key: 'staff',       label: 'Staff Scheduling',     short: 'Staff',       icon: Users,     accent: 'emerald' },
+  { key: 'interviews',  label: 'Candidate Interviews', short: 'Interviews',  icon: UserPlus,  accent: 'indigo'  },
+  { key: 'tours',       label: 'Tours & Enrollment',   short: 'Tours',       icon: HomeIcon,  accent: 'amber'   },
 ]
 
 const ACCENTS = {
-  violet:  { chip: 'bg-violet-50',  icon: 'text-violet-600',  active: 'border-violet-300 bg-violet-50/50' },
-  indigo:  { chip: 'bg-indigo-50',  icon: 'text-indigo-600',  active: 'border-indigo-300 bg-indigo-50/50' },
-  emerald: { chip: 'bg-emerald-50', icon: 'text-emerald-600', active: 'border-emerald-300 bg-emerald-50/50' },
-  amber:   { chip: 'bg-amber-50',   icon: 'text-amber-600',   active: 'border-amber-300 bg-amber-50/50' },
+  emerald: { chipBg: 'bg-emerald-50',  chipText: 'text-emerald-700',  dot: 'bg-emerald-500',  activeBorder: 'border-emerald-500 bg-emerald-50 text-emerald-700' },
+  indigo:  { chipBg: 'bg-indigo-50',   chipText: 'text-indigo-700',   dot: 'bg-indigo-500',   activeBorder: 'border-indigo-500 bg-indigo-50 text-indigo-700' },
+  amber:   { chipBg: 'bg-amber-50',    chipText: 'text-amber-700',    dot: 'bg-amber-500',    activeBorder: 'border-amber-500 bg-amber-50 text-amber-700' },
 }
 
 export default function CalendarPage() {
   const { mobileMode } = useViewMode()
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // Initial tab: honor ?tab=events (or any valid key) from the URL so
-  // deep links like /calendar?tab=events land on the right calendar.
-  // The Campaigns page's Upcoming Events block uses this to jump users
-  // straight to the shared Events calendar surface.
-  const initialTabParam = searchParams.get('tab')
-  const initialKey = CALENDARS.some((c) => c.key === initialTabParam)
-    ? initialTabParam
-    : CALENDARS[0].key
-  const [activeKey, setActiveKeyState] = useState(initialKey)
-  const active = CALENDARS.find((c) => c.key === activeKey) || CALENDARS[0]
+  const initialTab = TABS.some((t) => t.key === searchParams.get('tab'))
+    ? searchParams.get('tab')
+    : TABS[0].key
+  const [activeKey, setActiveKey] = useState(initialTab)
+  const active = TABS.find((t) => t.key === activeKey) || TABS[0]
+  const accent = ACCENTS[active.accent]
 
-  // Sync the URL when the tab changes so a copy-pasted link matches
-  // what's on screen — and vice versa when the URL query changes.
-  const setActiveKey = (key) => {
-    setActiveKeyState(key)
-    setSearchParams(key === CALENDARS[0].key ? {} : { tab: key }, { replace: true })
+  function switchTab(key) {
+    setActiveKey(key)
+    setSearchParams(key === TABS[0].key ? {} : { tab: key }, { replace: true })
   }
 
-  useEffect(() => {
-    const t = searchParams.get('tab')
-    if (t && CALENDARS.some((c) => c.key === t) && t !== activeKey) {
-      setActiveKeyState(t)
-    }
-  }, [searchParams, activeKey])
+  // Which month is on screen. Start-of-month anchor.
+  const [anchor, setAnchor] = useState(() => {
+    const d = new Date()
+    return new Date(d.getFullYear(), d.getMonth(), 1)
+  })
+
+  const { events, loading, error, emptyNote } = useCalendarEvents(active.key, anchor)
+
+  const monthGrid = useMemo(() => buildMonthGrid(anchor, events), [anchor, events])
+
+  const upcoming = useMemo(() => {
+    const now = Date.now()
+    return events
+      .filter((e) => e.date.getTime() >= now - 36e5) // include today
+      .sort((a, b) => a.date - b.date)
+      .slice(0, 10)
+  }, [events])
+
+  const monthLabel = anchor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+  const shiftMonth = (delta) => {
+    setAnchor((prev) => new Date(prev.getFullYear(), prev.getMonth() + delta, 1))
+  }
+  const goToToday = () => {
+    const d = new Date()
+    setAnchor(new Date(d.getFullYear(), d.getMonth(), 1))
+  }
 
   return (
     <div>
       {/* Header */}
-      <div className="mb-6">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-indigo-600 flex items-center justify-center">
-            <CalendarDays className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-gray-900 tracking-tight">Calendars</h2>
-            <p className="text-gray-500 mt-0.5 text-sm">
-              Google Calendar Sync links an external Google account. School, Staff, and Events are in-app calendars — created and edited here by anyone with access.
-            </p>
-          </div>
+      <div className="mb-5 flex items-start gap-3">
+        <div className="w-12 h-12 rounded-2xl bg-indigo-600 flex items-center justify-center shrink-0">
+          <CalendarDays className="w-6 h-6 text-white" />
+        </div>
+        <div className="min-w-0">
+          <h1 className={`font-bold text-gray-900 ${mobileMode ? 'text-xl' : 'text-2xl'}`}>Calendar</h1>
+          <p className="text-sm text-gray-500">
+            Toggle a view to see what's on the schedule.
+          </p>
         </div>
       </div>
 
-      <div className={`grid gap-4 ${mobileMode ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-4'}`}>
-        {/* Left picker column */}
-        <div className="lg:col-span-1 space-y-2">
-          {CALENDARS.map((cal) => {
-            const a = ACCENTS[cal.accent] || ACCENTS.indigo
-            const isActive = cal.key === activeKey
-            const Icon = cal.icon
-            return (
-              <button
-                key={cal.key}
-                onClick={() => setActiveKey(cal.key)}
-                className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl border text-left transition-colors ${
-                  isActive
-                    ? a.active
-                    : 'border-gray-200 bg-white hover:bg-gray-50'
-                }`}
-              >
-                <div className={`w-9 h-9 rounded-lg ${a.chip} flex items-center justify-center shrink-0`}>
-                  <Icon className={`w-4.5 h-4.5 ${a.icon}`} />
-                </div>
+      {/* Tab toggle — three pills across. On mobile they wrap but stay
+          tappable; on desktop they lay out on a single row. */}
+      <div className="grid grid-cols-3 gap-2 mb-4">
+        {TABS.map((tab) => {
+          const Icon = tab.icon
+          const isActive = tab.key === activeKey
+          const a = ACCENTS[tab.accent]
+          return (
+            <button
+              key={tab.key}
+              onClick={() => switchTab(tab.key)}
+              className={`flex flex-col items-center gap-1 px-2 py-3 rounded-xl border-2 transition-colors ${
+                isActive ? a.activeBorder : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[11px] font-semibold text-center leading-tight">
+                {mobileMode ? tab.short : tab.label}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Month controls */}
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-base font-bold text-gray-900">{monthLabel}</h2>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => shiftMonth(-1)}
+            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={goToToday}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold text-gray-700 bg-white border border-gray-200 hover:bg-gray-50"
+          >
+            Today
+          </button>
+          <button
+            onClick={() => shiftMonth(1)}
+            className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100"
+            aria-label="Next month"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Month grid */}
+      <div className="bg-white border border-gray-200 rounded-2xl p-3 mb-4">
+        <div className="grid grid-cols-7 gap-1 mb-1">
+          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => (
+            <div key={i} className="text-center text-[10px] uppercase tracking-wider font-bold text-gray-400 py-1">
+              {d}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7 gap-1">
+          {monthGrid.map((cell) => (
+            <DayCell key={cell.key} cell={cell} dotClass={accent.dot} />
+          ))}
+        </div>
+      </div>
+
+      {/* Upcoming list */}
+      <div className="bg-white border border-gray-200 rounded-2xl p-4">
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-[11px] uppercase tracking-wider font-bold text-gray-500">
+            Upcoming — {active.label}
+          </p>
+          {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-gray-300" />}
+        </div>
+        {error ? (
+          <div className="text-sm text-red-600">Couldn't load events — {error}</div>
+        ) : emptyNote && upcoming.length === 0 ? (
+          <div className="flex items-start gap-2.5 bg-gray-50 border border-gray-100 rounded-lg p-3">
+            <Info className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
+            <p className="text-xs text-gray-500 leading-relaxed">{emptyNote}</p>
+          </div>
+        ) : upcoming.length === 0 ? (
+          <p className="text-xs text-gray-400 italic">
+            Nothing on the calendar for {active.label.toLowerCase()} in the near future.
+          </p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {upcoming.map((e) => (
+              <li key={e.id} className="py-2.5 flex items-start gap-3">
+                <div className={`w-2 h-2 rounded-full ${accent.dot} mt-1.5 shrink-0`} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-gray-800 truncate">{cal.label}</p>
-                  <p className="text-xs text-gray-500 truncate">{cal.subtitle}</p>
+                  <p className="text-sm font-semibold text-gray-900 truncate">{e.title}</p>
+                  <p className="text-xs text-gray-500">
+                    {e.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                    {' · '}
+                    {e.date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+                    {e.subtitle ? ` · ${e.subtitle}` : ''}
+                  </p>
                 </div>
-              </button>
-            )
-          })}
-        </div>
-
-        {/* Right column — the Sync tab gets a dedicated OAuth-connect panel;
-            the three internal calendars render a real month grid with event
-            CRUD, filtered to the active calendar's key. */}
-        <div className="lg:col-span-3 bg-white border border-gray-200 rounded-xl overflow-hidden">
-          {active.type === 'sync' ? (
-            <SyncPanel cal={active} />
-          ) : (
-            <CalendarMonthView
-              calendar={active.key}
-              calendarLabel={active.label}
-              accent={active.accent}
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Info footer — sync integration is still open work */}
-      <div className="mt-6 bg-indigo-50/60 border border-indigo-100 border-l-4 border-l-indigo-500 rounded-xl p-4 flex gap-3">
-        <Info className="w-4.5 h-4.5 text-indigo-500 shrink-0 mt-0.5" />
-        <div className="text-xs text-gray-600">
-          <p className="font-semibold text-indigo-700 uppercase tracking-wider text-[10px] mb-1">
-            Google Calendar Sync waits on OAuth
-          </p>
-          <p>
-            The Connect button lights up once <code className="bg-white px-1 rounded text-[11px]">VITE_GOOGLE_CLIENT_ID</code>{' '}
-            is set and the token exchange endpoint is live. Until then School,
-            Staff, and Events are fully functional in-app calendars backed by
-            the <code className="bg-white px-1 rounded text-[11px]">calendar_events</code> Supabase table.
-          </p>
-        </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   )
 }
 
-// Sync tab — Google Calendar connection surface. Independent from the other
-// three tabs: this one connects an external Google account and renders that
-// account's calendar (read-only from the app). Doesn't feed anything into
-// School/Staff/Events. Once OAuth is wired, replace the disabled button
-// with the connect handler and swap the placeholder body for the linked
-// calendar's embed.
-function SyncPanel({ cal }) {
-  const a = ACCENTS[cal.accent] || ACCENTS.violet
-  const Icon = cal.icon
+// ─── Day cell ────────────────────────────────────────────────────────────
+
+function DayCell({ cell, dotClass }) {
+  const { date, isCurrentMonth, isToday, events } = cell
+  const dots = Math.min(events.length, 3)
   return (
-    <div className="h-[720px] flex flex-col items-center justify-center text-center p-8">
-      <div className={`w-16 h-16 rounded-2xl ${a.chip} flex items-center justify-center mb-4`}>
-        <Icon className={`w-8 h-8 ${a.icon}`} />
-      </div>
-      <p className="text-[10px] uppercase tracking-wider font-bold text-violet-600 mb-1">
-        Not connected
-      </p>
-      <h3 className="text-lg font-bold text-gray-900 mb-1">{cal.label}</h3>
-      <p className="text-sm text-gray-500 max-w-md mb-6">
-        Connect a Google account and its calendar renders here. Independent of
-        the School / Staff / Events tabs — those are separate in-app calendars
-        with their own events.
-      </p>
-
-      {/* Disabled connect button — flip to an onClick handler that kicks off
-          the OAuth redirect once VITE_GOOGLE_CLIENT_ID is wired. */}
-      <button
-        disabled
-        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-violet-600 text-white text-sm font-semibold shadow-sm opacity-50 cursor-not-allowed"
-      >
-        <Link2 className="w-4 h-4" />
-        Connect Google Calendar
-      </button>
-      <p className="text-[11px] text-gray-400 mt-2 italic">
-        OAuth flow coming — button lights up once auth is wired.
-      </p>
-
-      {/* What connecting does — sets expectations without over-promising */}
-      <div className="mt-8 w-full max-w-md text-left">
-        <p className="text-[10px] uppercase tracking-wider font-bold text-gray-400 mb-2">
-          What connecting does
-        </p>
-        <ul className="space-y-1.5">
-          {[
-            { name: 'Read the linked account’s calendar', desc: 'Embed renders here inside this tab' },
-            { name: 'One account at a time', desc: 'Re-connect to switch to a different Google account' },
-            { name: 'No effect on other tabs', desc: 'School / Staff / Events stay in-app, edited by staff' },
-          ].map((item) => (
-            <li
-              key={item.name}
-              className="flex items-start gap-2.5 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2"
-            >
-              <div className="w-4 h-4 rounded-full border border-gray-300 flex items-center justify-center flex-shrink-0 mt-0.5">
-                <Check className="w-2.5 h-2.5 text-gray-300" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-gray-800">{item.name}</p>
-                <p className="text-[11px] text-gray-500">{item.desc}</p>
-              </div>
-            </li>
+    <div
+      className={`aspect-square rounded-lg border p-1 flex flex-col items-center justify-center text-[11px] ${
+        isToday
+          ? 'border-indigo-500 bg-indigo-50 text-indigo-700 font-bold'
+          : isCurrentMonth
+            ? 'border-gray-100 text-gray-800'
+            : 'border-transparent text-gray-300'
+      }`}
+    >
+      <div className="leading-none">{date.getDate()}</div>
+      {dots > 0 && (
+        <div className="flex gap-0.5 mt-1">
+          {Array.from({ length: dots }).map((_, i) => (
+            <span key={i} className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
           ))}
-        </ul>
-      </div>
-
-      <a
-        href="https://calendar.google.com/"
-        target="_blank"
-        rel="noreferrer"
-        className="mt-6 inline-flex items-center gap-1.5 text-xs text-gray-500 hover:text-violet-600 font-medium"
-      >
-        Open Google Calendar in a new tab
-        <ExternalLink className="w-3 h-3" />
-      </a>
+        </div>
+      )}
     </div>
   )
+}
+
+// ─── Events hook (per tab) ───────────────────────────────────────────────
+
+function useCalendarEvents(tabKey, anchor) {
+  const [events, setEvents] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(null)
+  const [emptyNote, setEmptyNote] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      setLoading(true)
+      setError(null)
+      setEmptyNote(null)
+      try {
+        const rangeStart = new Date(anchor.getFullYear(), anchor.getMonth() - 1, 1).toISOString()
+        const rangeEnd = new Date(anchor.getFullYear(), anchor.getMonth() + 2, 1).toISOString()
+        if (tabKey === 'staff') {
+          // No staff_schedule table yet — surface the gap as an empty
+          // state rather than a 404. When the schema lands, swap this
+          // branch for a real supabase query.
+          setEvents([])
+          setEmptyNote(
+            "Staff scheduling data hasn't been wired to the database yet. Once there's a schedule table, shifts, PTO, and training days will appear here."
+          )
+        } else if (tabKey === 'interviews') {
+          const { data, error: err } = await supabase
+            .from('interviews')
+            .select('id, scheduled_at, status, candidate_name, first_name, last_name, role')
+            .gte('scheduled_at', rangeStart)
+            .lt('scheduled_at', rangeEnd)
+            .order('scheduled_at', { ascending: true })
+          if (err) {
+            if (String(err.code) === '42P01') {
+              setEvents([])
+              setEmptyNote('No interviews table in the database yet.')
+            } else throw err
+          } else {
+            setEvents(
+              (data || [])
+                .filter((r) => r.scheduled_at)
+                .map((r) => ({
+                  id: r.id,
+                  date: new Date(r.scheduled_at),
+                  title:
+                    r.candidate_name ||
+                    [r.first_name, r.last_name].filter(Boolean).join(' ') ||
+                    'Candidate interview',
+                  subtitle: r.role || r.status || undefined,
+                }))
+            )
+          }
+        } else if (tabKey === 'tours') {
+          const [toursRes, enrollRes] = await Promise.all([
+            supabase
+              .from('tours')
+              .select('id, scheduled_at, status, name, first_name, last_name')
+              .gte('scheduled_at', rangeStart)
+              .lt('scheduled_at', rangeEnd)
+              .order('scheduled_at', { ascending: true }),
+            supabase
+              .from('enrollments')
+              .select('id, start_date, created_at, child_name, parent_name, first_name, last_name')
+              .gte('created_at', rangeStart)
+              .lt('created_at', rangeEnd)
+              .order('created_at', { ascending: true }),
+          ])
+          const merged = []
+          if (toursRes.data) {
+            for (const r of toursRes.data) {
+              if (!r.scheduled_at) continue
+              merged.push({
+                id: `tour:${r.id}`,
+                date: new Date(r.scheduled_at),
+                title:
+                  r.name ||
+                  [r.first_name, r.last_name].filter(Boolean).join(' ') ||
+                  'Tour',
+                subtitle: r.status ? `Tour · ${r.status}` : 'Tour',
+              })
+            }
+          }
+          if (enrollRes.data) {
+            for (const r of enrollRes.data) {
+              const when = r.start_date || r.created_at
+              if (!when) continue
+              merged.push({
+                id: `enr:${r.id}`,
+                date: new Date(when),
+                title:
+                  r.child_name ||
+                  r.parent_name ||
+                  [r.first_name, r.last_name].filter(Boolean).join(' ') ||
+                  'Enrollment',
+                subtitle: 'New enrollment',
+              })
+            }
+          }
+          setEvents(merged)
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message || String(err))
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    load()
+    return () => { cancelled = true }
+  }, [tabKey, anchor])
+
+  return { events, loading, error, emptyNote }
+}
+
+// ─── Month grid builder ──────────────────────────────────────────────────
+
+function buildMonthGrid(anchor, events) {
+  const year = anchor.getFullYear()
+  const month = anchor.getMonth()
+  const firstOfMonth = new Date(year, month, 1)
+  const startDay = firstOfMonth.getDay() // 0 = Sun
+  const gridStart = new Date(year, month, 1 - startDay)
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+
+  // Bucket events by yyyy-mm-dd for O(1) lookup per cell.
+  const byDay = new Map()
+  for (const e of events) {
+    const k = isoDay(e.date)
+    if (!byDay.has(k)) byDay.set(k, [])
+    byDay.get(k).push(e)
+  }
+
+  const cells = []
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i)
+    const key = isoDay(d)
+    cells.push({
+      key,
+      date: d,
+      isCurrentMonth: d.getMonth() === month,
+      isToday: d.getTime() === today.getTime(),
+      events: byDay.get(key) || [],
+    })
+  }
+  return cells
+}
+
+function isoDay(d) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
 }

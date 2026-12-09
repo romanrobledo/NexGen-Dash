@@ -126,11 +126,11 @@ function AppShell({ children }) {
           mobileOpen={mobileMenuOpen}
           onMobileClose={() => setMobileMenuOpen(false)}
         />
-        <TopToolbar />
+        <TopToolbar onMenuOpen={() => setMobileMenuOpen(true)} />
         <main className="flex-1 p-4 pb-20">
           {children}
         </main>
-        <MobileBottomNav onMenuOpen={() => setMobileMenuOpen(true)} />
+        <MobileBottomNav />
       </div>
     )
   }
