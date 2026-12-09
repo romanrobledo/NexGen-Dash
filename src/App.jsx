@@ -130,7 +130,7 @@ function AppShell({ children }) {
         <main className="flex-1 p-4 pb-20">
           {children}
         </main>
-        <MobileBottomNav />
+        <MobileBottomNav onMenuOpen={() => setMobileMenuOpen(true)} />
       </div>
     )
   }

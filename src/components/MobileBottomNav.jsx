@@ -1,93 +1,39 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  GraduationCap,
-  BotMessageSquare,
-  LayoutDashboard,
-  ShieldCheck,
+  Home,
+  MessageSquare,
+  CheckSquare,
+  Menu,
 } from 'lucide-react'
-import { useAuth } from '../contexts/AuthContext'
 
 /**
  * MobileBottomNav — iOS/Android-style tab bar fixed to the bottom edge.
  * Rendered only when mobileMode is true (see AppShell in App.jsx).
  *
- * As of 2026-08-08 every tab gates on a `nav_*` permission key that
- * exists in `src/lib/navItems.js` and is seeded in `role_permissions`.
- * Under the CLOSED hasPermission default, a tab is hidden when the
- * user's role doesn't have that key.
+ * Four tabs, same for every role (dev/admin/sales/user):
+ *   Home  → /
+ *   Chat  → /team-chat
+ *   Tasks → /targets/tasks
+ *   Menu  → opens the full sidebar as a slide-over drawer (no route
+ *           change — just invokes onMenuOpen)
  *
- * MVP scope note: the four tabs below are admin-shaped — Teachers /
- * Support currently see only the Training tab under this filter.
- * That's a design conversation, not a bug in this refactor. When
- * you're ready, expand MOBILE_TABS with items that make sense for
- * classroom / support workflows (Facility is universal, Compliance
- * is granted to those roles, etc.).
+ * The sidebar isn't a persistent left panel on mobile — the Menu tab is
+ * how users reach everything else in the nav. Per-role filtering of the
+ * drawer's contents still applies (see AudienceContext).
  */
 
-// The four tabs. Each references a nav_* permission key from
-// src/lib/navItems.js so the mobile bar and the sidebar stay in
-// lockstep — one source of truth for role visibility.
 const MOBILE_TABS = [
-  {
-    label: 'Dashboard',
-    icon: LayoutDashboard,
-    path: '/',
-    // S.A.N.D. lives inside the Admin sub-menu in the sidebar; the
-    // mobile Dashboard tab points at the same route (/). No standalone
-    // nav_sand key yet — see the "Admin — S.A.N.D. scoping" comment in
-    // src/lib/navItems.js if that's ever needed.
-    permissionKey: 'nav_admin',
-    // Exact-match only for the root — we don't want every page to
-    // light up the Dashboard tab.
-    exact: true,
-  },
-  {
-    label: 'Training',
-    icon: GraduationCap,
-    path: '/trainings',
-    permissionKey: 'nav_training',
-    // Trainings lights up on every /trainings/* page AND on Roles
-    // pages (they live under /dashboard/) to match the sidebar's
-    // nested-active rule.
-    matchPrefix: ['/trainings', '/dashboard/'],
-  },
-  {
-    label: 'AI Chat',
-    icon: BotMessageSquare,
-    path: '/ai-chat',
-    permissionKey: 'nav_ai_chat',
-    matchPrefix: ['/ai-chat'],
-  },
-  {
-    label: 'Admin',
-    icon: ShieldCheck,
-    path: '/admin',
-    permissionKey: 'nav_admin',
-    matchPrefix: ['/admin', '/staff/'],
-  },
+  { label: 'Home',  icon: Home,            path: '/',               exact: true },
+  { label: 'Chat',  icon: MessageSquare,   path: '/team-chat',      matchPrefix: ['/team-chat'] },
+  { label: 'Tasks', icon: CheckSquare,     path: '/targets/tasks',  matchPrefix: ['/targets/tasks'] },
+  // Menu is special — no path, no active state. Clicking opens the
+  // slide-over sidebar drawer managed by the parent AppShell.
+  { label: 'Menu',  icon: Menu,            kind: 'menu' },
 ]
 
-export default function MobileBottomNav() {
-  const { staff, hasPermission } = useAuth()
+export default function MobileBottomNav({ onMenuOpen }) {
   const location = useLocation()
   const navigate = useNavigate()
-
-  // Filter tabs the same way Sidebar filters top-level items:
-  //   - Universal (no permissionKey) → always shown. None of the current
-  //     tabs are universal, but the check is here so future universal
-  //     tabs (e.g., Facility) can slot in without special-casing.
-  //   - No staff loaded yet → show everything (avoids empty-bar flash
-  //     during initial auth hydration).
-  //   - Otherwise → gate on hasPermission(key).
-  const items = MOBILE_TABS.filter((tab) => {
-    if (!tab.permissionKey) return true
-    if (!staff) return true
-    return hasPermission(tab.permissionKey)
-  })
-
-  // Guard: don't render the bar at all if the user's role has zero
-  // visible tabs. Better a missing bar than an empty one.
-  if (items.length === 0) return null
 
   return (
     <nav
@@ -96,13 +42,17 @@ export default function MobileBottomNav() {
       aria-label="Bottom navigation"
     >
       <div className="flex items-stretch justify-around">
-        {items.map((item) => {
-          const active = isActive(location.pathname, item)
+        {MOBILE_TABS.map((item) => {
+          const active = item.kind === 'menu' ? false : isActive(location.pathname, item)
           const Icon = item.icon
+          const handleClick = () => {
+            if (item.kind === 'menu') onMenuOpen?.()
+            else navigate(item.path)
+          }
           return (
             <button
-              key={item.path}
-              onClick={() => navigate(item.path)}
+              key={item.label}
+              onClick={handleClick}
               className={`relative flex-1 flex flex-col items-center justify-center gap-1 py-2.5 px-1 transition-colors ${
                 active ? 'text-blue-600' : 'text-gray-400 hover:text-gray-600 active:text-gray-700'
               }`}
