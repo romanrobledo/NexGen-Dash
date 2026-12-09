@@ -319,6 +319,18 @@ function AudienceToggle({ collapsed }) {
 
 function ViewModeToggle({ collapsed }) {
   const { mobileMode, setMobileMode } = useViewMode()
+  const { canSwitchAudience } = useAudience()
+
+  // Dev-only lever. Roman's rule (2026-12-09, reiterated): "Only Dev
+  // will be able to see the toggles on the bottom." Non-dev users never
+  // see the mobile/desktop switch — just the copyright line stays, so
+  // the footer doesn't look empty. In the collapsed desktop rail there
+  // is no copyright line to show, so render nothing.
+  if (!canSwitchAudience) {
+    return collapsed ? null : (
+      <p className="text-xs text-gray-400">&copy; 2026 NexGen School</p>
+    )
+  }
 
   if (collapsed) {
     return (

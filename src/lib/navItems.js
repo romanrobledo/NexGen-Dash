@@ -917,16 +917,14 @@ export const navItems = [
   },
 
   // ── FOUNDER ─────────────────────────────────────────────────────────────
-  // S.A.N.D., Officers, and Finance were promoted out of the deleted
-  // Founder container so each stands as its own top-level item under
-  // this header. All three keep permissionKey `nav_admin` — matches the
-  // effective visibility of the old container (only roles with nav_admin
-  // saw its children). If any one of them needs its own access scope in
-  // the future, wire ChildItem to check permission keys AND add a
-  // corresponding seed row in role_permissions.
-  // FOUNDER not in Roman's 2026-12-08 bucket list — assumed admin-only
-  // (S.A.N.D. / Officers / Finance are founder/admin surfaces). Confirm.
-  { sectionHeader: 'FOUNDER', audiences: ['admin'] },
+  // S.A.N.D., Officers, Finance, Platform Settings — Roman-only surfaces.
+  // Admins (Robyn, Maria Martinez, Raquel Lopez) do NOT see this section;
+  // only the `dev` audience does. Roman reiterated 2026-12-09: "She
+  // should not be able to see the lower bottom-left founder main menu
+  // with San Officers Finance Platforms." Section-level audience gating
+  // propagates to every item underneath via Sidebar.jsx's
+  // sectionAudiences inheritance.
+  { sectionHeader: 'FOUNDER', audiences: ['dev'] },
   {
     icon: ShieldCheck,
     label: 'S.A.N.D.',
