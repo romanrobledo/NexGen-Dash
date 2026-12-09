@@ -108,12 +108,22 @@ import {
  * sidebar visibility vs which drive other UI (e.g., training_* keys
  * that gate Trainings dashboard tiles).
  *
- * Audience filter (optional): an item can carry `audiences: ['...']`
- * naming which of the four sidebar-view toggles (dev / sales / admin /
- * user) it belongs to. See src/contexts/AudienceContext.jsx for the
+ * Audience filter (optional): the four sidebar-view toggles are
+ * `dev / sales / admin / user`. See src/contexts/AudienceContext.jsx for
  * semantics. Items with NO `audiences` key are visible in every view
- * (safe default), and `dev` sees everything regardless. To scope an
- * item, add e.g. `audiences: ['dev', 'admin']` alongside permissionKey.
+ * (safe default); `dev` always sees everything regardless. Two ways to
+ * tag:
+ *
+ *   1. **Section header** — put `audiences: ['...']` on the
+ *      `{ sectionHeader: ... }` entry; Sidebar.jsx inherits that list
+ *      down to every item under the header until the next header. This
+ *      is the default: bucket by section.
+ *   2. **Per item** — put `audiences: ['...']` directly on a nav item
+ *      to override the section's bucket (rare — one item in a sales-only
+ *      section that should still show for admin, etc.).
+ *
+ * Per-item wins over inherited. `dev` is implicit (always visible), so
+ * never list it in the array.
  *
  * The 22 seeded keys (18 nav_* + 4 training_*) are documented in the
  * DO block Roman runs when this rolls out. If you add a new top-level
@@ -132,7 +142,7 @@ export const navItems = [
   // anchors. Students + Staff are shortcuts to pages that ALSO exist inside
   // deeper menus (Families → Students). Two entry points to one page is
   // fine; two different pages both called Students is not.
-  { sectionHeader: 'DAILY' },
+  { sectionHeader: 'DAILY', audiences: ['admin', 'user'] },
   {
     icon: Map,
     label: 'Facility',
@@ -164,24 +174,9 @@ export const navItems = [
       // keep resolving; only the sidebar entry moved.
     ],
   },
-  // Conversations — GHL inbox hub. Three children:
-  //   - Notify   (blast composer — same page, hosted at /conversations/notify)
-  //   - Families (inbox filtered to contacts tagged "nexgen parent")
-  //   - Staff    (inbox filtered to contacts tagged "staff")
-  // The tag-first filter is intentional: parents + staff get worked in
-  // GHL first, then earn their way into NexGenOS by being tagged. Tag
-  // strings here must match FamilyNotifyPage's PRESETS — the Staff/
-  // Families inboxes display the same audience the Notify page blasts.
-  {
-    icon: Inbox,
-    label: 'Conversations',
-    permissionKey: 'nav_families',
-    children: [
-      { label: 'Notify',   path: '/conversations/notify' },
-      { label: 'Families', path: '/conversations/families' },
-      { label: 'Staff',    path: '/conversations/staff' },
-    ],
-  },
+  // Conversations moved to ADMIN section on 2026-12-08 — sits between
+  // Staff Management and Training Compliance. External parent/staff SMS
+  // isn't a daily-ops surface, it's admin oversight of the GHL funnel.
   // Team Chat — internal staff-to-staff channels + DMs, backed by Supabase
   // Realtime. DIFFERENT from Conversations (which mirrors the GHL inbox for
   // external parents/staff over SMS). This is purely internal and private
@@ -227,7 +222,7 @@ export const navItems = [
   // about, Ideas for improvement suggestions. All gated on `nav_admin`
   // for now; loosen the key later so staff-tier roles can log in / out
   // from here directly.
-  { sectionHeader: 'SUBMISSIONS' },
+  { sectionHeader: 'SUBMISSIONS', audiences: ['admin', 'user'] },
   { icon: LogIn,       label: 'Check In',   permissionKey: 'nav_admin', path: '/submissions/check-in'  },
   { icon: LogOut,      label: 'Check Out',  permissionKey: 'nav_admin', path: '/submissions/check-out' },
   { icon: AlertCircle, label: 'Issues',     permissionKey: 'nav_admin', path: '/submissions/issues'    },
@@ -240,7 +235,9 @@ export const navItems = [
   // /trainings/practice (the bot library), so the two Training items no
   // longer collide on route or active state. Exercise sits below at
   // /trainings/onboarding/exercise (first-week bot drills).
-  { sectionHeader: 'ONBOARD' },
+  // ONBOARD not in Roman's 2026-12-08 bucket list — assumed admin+user
+  // (admins assign training, users complete it). Confirm with Roman.
+  { sectionHeader: 'ONBOARD', audiences: ['admin', 'user'] },
   {
     icon: Rocket,
     label: 'Training',
@@ -266,7 +263,7 @@ export const navItems = [
   // FULFILL / CORE 7 items: this is the strategic index, those are the
   // execution surfaces. Leaves for now (no paths) — wire when each
   // concept gets its own strategy doc or dashboard.
-  { sectionHeader: 'REVENUE FRAMEWORK' },
+  { sectionHeader: 'REVENUE FRAMEWORK', audiences: ['sales'] },
   { icon: UserCircle,     label: 'Avatar',           permissionKey: 'nav_admin', path: '/framework/avatars' },
   { icon: Tag,            label: 'Offer',            permissionKey: 'nav_admin', path: '/framework/offers' },
   { icon: Award,          label: 'Guarantee',        permissionKey: 'nav_admin' },
@@ -282,7 +279,7 @@ export const navItems = [
   // Concrete avatar personas — one item per persona. CCMS Cassandra is
   // the first: a subsidized-enrollment parent qualifying through CCMS.
   // More personas land here as siblings when they're scoped.
-  { sectionHeader: 'AVATARS' },
+  { sectionHeader: 'AVATARS', audiences: ['sales'] },
   {
     icon: UserCircle,
     label: 'CCMS Cassandra',
@@ -298,7 +295,7 @@ export const navItems = [
   // Offers keeps its Giveaways/Decoy/Buy-X/Pay-Later tree; Free Goodwill
   // Offer keeps its 3 Month Scholarship child. Routes under
   // /marketing/offers/* are unchanged so deep links still resolve.
-  { sectionHeader: 'OFFERS' },
+  { sectionHeader: 'OFFERS', audiences: ['sales'] },
   {
     icon: Sparkles,
     label: 'Attraction Offers',
@@ -365,7 +362,7 @@ export const navItems = [
   // and shares the same content system as REVENUE FRAMEWORK → Lead
   // Magnets. Sits above LEAD MAGNETS in the offer stack — the guarantee
   // is what reverses risk BEFORE the magnet does the capturing.
-  { sectionHeader: 'GUARANTEES' },
+  { sectionHeader: 'GUARANTEES', audiences: ['sales'] },
   {
     icon: Award,
     // Shorter label so the row doesn't wrap in the 240px sidebar. The
@@ -383,7 +380,7 @@ export const navItems = [
   // are physical/print deliverables you produce, not interactive
   // capture tools. The strategic concept still lives at REVENUE
   // FRAMEWORK → Lead Magnets (/framework/lead-magnets).
-  { sectionHeader: 'LEAD MAGNETS' },
+  { sectionHeader: 'LEAD MAGNETS', audiences: ['sales'] },
   { icon: Bot, label: 'CCMS Qualification Bot', permissionKey: 'nav_admin' },
 
   // ── DELIVERABLES ────────────────────────────────────────────────────────
@@ -392,7 +389,7 @@ export const navItems = [
   // handouts), magazines (long-form). Split out of LEAD MAGNETS because
   // deliverable production is a distinct discipline (design → print →
   // distribute) from interactive lead-capture magnets.
-  { sectionHeader: 'DELIVERABLES' },
+  { sectionHeader: 'DELIVERABLES', audiences: ['sales'] },
   { icon: Send,       label: 'Post Cards', permissionKey: 'nav_admin' },
   { icon: Newspaper,  label: 'Tri-Folds',  permissionKey: 'nav_admin' },
   { icon: BookMarked, label: 'Magazines',  permissionKey: 'nav_admin' },
@@ -402,7 +399,7 @@ export const navItems = [
   // The container "Core 7" leaf was removed — the section header alone
   // groups them now. All gated on `nav_admin`; leaves for now (no path,
   // no children) until each channel gets its own surface wired.
-  { sectionHeader: 'CORE 7' },
+  { sectionHeader: 'CORE 7', audiences: ['sales'] },
   {
     icon: PhoneCall,
     label: 'Cold Outreach',
@@ -444,7 +441,7 @@ export const navItems = [
   // the contact detail, and calendars that schedule the follow-up. The
   // reactivation surfaces (Newsletters, SMS Blasts) moved to BUILD since
   // those are lifecycle nurture, not top-of-funnel capture.
-  { sectionHeader: 'CAPTURE' },
+  { sectionHeader: 'CAPTURE', audiences: ['sales'] },
   {
     icon: Globe,
     label: 'Website',
@@ -472,7 +469,7 @@ export const navItems = [
   // Calendar). Every item still gates on `nav_advertising` so effective
   // visibility matches what the dropdown used to gate. Routes untouched
   // (/marketing/* + /calendars/content).
-  { sectionHeader: 'CONTENT' },
+  { sectionHeader: 'CONTENT', audiences: ['sales'] },
   {
     icon: LayoutDashboard,
     label: 'Dashboard',
@@ -515,7 +512,7 @@ export const navItems = [
   // question / conversation surface, Automations run the always-on
   // sequences, and Cadence sets the rhythm of the touchpoints. All
   // leaves; no routes wired until surfaces land.
-  { sectionHeader: 'NURTURE' },
+  { sectionHeader: 'NURTURE', audiences: ['sales'] },
   { icon: Brain, label: 'AI Help',     permissionKey: 'nav_admin' },
   { icon: Cog,   label: 'Automations', permissionKey: 'nav_admin' },
   { icon: Waves, label: 'Cadence',     permissionKey: 'nav_admin' },
@@ -530,7 +527,7 @@ export const navItems = [
   // SELL: for a childcare center, closing a family is more accurate
   // than "selling" them. Each item is a leaf; existing paths (/leads,
   // /leads/tours, /leads/procedures) are unchanged.
-  { sectionHeader: 'CLOSE' },
+  { sectionHeader: 'CLOSE', audiences: ['sales'] },
   { icon: UserPlus, label: 'Leads',      permissionKey: 'nav_leads', path: '/leads' },
   { icon: MapPin,   label: 'Tours',      permissionKey: 'nav_leads', path: '/leads/tours' },
   { icon: Workflow, label: 'Procedures', permissionKey: 'nav_leads', path: '/leads/procedures' },
@@ -539,7 +536,7 @@ export const navItems = [
   // Hiring funnel — Candidates / Interviews / Procedures. Same flatten
   // treatment as SELL: each is a leaf pointing at its existing
   // /candidates/* route.
-  { sectionHeader: 'HIRE' },
+  { sectionHeader: 'HIRE', audiences: ['admin'] },
   { icon: UserSearch, label: 'Candidates', permissionKey: 'nav_candidates', path: '/candidates' },
   { icon: Video,      label: 'Interviews', permissionKey: 'nav_candidates', path: '/candidates/interviews' },
   { icon: Workflow,   label: 'Procedures', permissionKey: 'nav_candidates', path: '/candidates/procedures' },
@@ -553,7 +550,7 @@ export const navItems = [
   // childcare). Leaves for now: no path, no children until each surface
   // is built. All gated on `nav_admin` — enrollment/fulfillment is an
   // admin/director workflow, not a teacher-facing one.
-  { sectionHeader: 'ONBOARDING NEW CUSTOMERS' },
+  { sectionHeader: 'ONBOARDING NEW CUSTOMERS', audiences: ['admin'] },
   {
     icon: FileText,
     label: 'Enrollment Contract',
@@ -600,7 +597,7 @@ export const navItems = [
   // happy?), Customer Support (are they stuck?). Nesting the target
   // ladder under Onboarding keeps the checkpoints scoped to the
   // discipline that owns them.
-  { sectionHeader: 'CUSTOMER SUCCESS' },
+  { sectionHeader: 'CUSTOMER SUCCESS', audiences: ['admin'] },
   // Customer Communication Cadence — target ladder is now nested one
   // level deeper inside an Onboarding container. Leaves room for future
   // cadence buckets (Retention, Win-Back, etc.) to sit as siblings of
@@ -648,7 +645,7 @@ export const navItems = [
   // trainable axes of a great reply live here — Tonality (how you say
   // it) and Speed to Response (how fast you say it) — plus the FAQ
   // knowledge base reps lean on.
-  { sectionHeader: 'CUSTOMER SUPPORT' },
+  { sectionHeader: 'CUSTOMER SUPPORT', audiences: ['admin'] },
   { icon: Volume2, label: 'Tonality',          permissionKey: 'nav_admin' },
   { icon: Timer,   label: 'Speed to Response', permissionKey: 'nav_admin' },
   // Knowledge Base — a dropdown for the canned answers Roman wants
@@ -675,7 +672,7 @@ export const navItems = [
   // are strategy anchors; these are the composer surfaces. Intentional
   // duplication until Roman decides how to unify. All leaves; no routes
   // wired until the pages land.
-  { sectionHeader: 'BUILD' },
+  { sectionHeader: 'BUILD', audiences: ['sales'] },
   { icon: Mail,          label: 'Newsletters to Employees', permissionKey: 'nav_admin' },
   { icon: MessageSquare, label: 'SMS Blasts to Employees',  permissionKey: 'nav_admin' },
   { icon: Mail,          label: 'Newsletters to Customers', permissionKey: 'nav_admin' },
@@ -693,7 +690,7 @@ export const navItems = [
   // operating rhythm content (three meeting cadences + Leila-Hormozi
   // people-framework layers). Projects/Meetings/Schedule are the
   // day-to-day leadership tools.
-  { sectionHeader: 'LEAD' },
+  { sectionHeader: 'LEAD', audiences: ['sales'] },
   // Playbook — leadership operating manual (renamed from "Structure" so
   // it didn't collide with the STRUCTURE section header below). Two arcs
   // today: Activities (the three meeting rhythms — Quarterly reset,
@@ -762,7 +759,7 @@ export const navItems = [
   // Calendar is unused, Staff Calendar is covered by LEAD → Schedule,
   // and Events lives in CONTENT. The /calendar route stays wired so any
   // deep link still resolves — just no sidebar entry point.
-  { sectionHeader: 'STRUCTURE' },
+  { sectionHeader: 'STRUCTURE', audiences: ['sales', 'admin', 'user'] },
   // Legacy /org-chart route stays wired so deep links + roleContent /
   // OrgRoleDrawer imports don't break; sidebar entry removed 2026-11-18
   // per Roman — everything lives in the interactive Org Chart below.
@@ -790,7 +787,7 @@ export const navItems = [
   //   - Page src/pages/PulsePage.jsx (project tile board)
   //   - Component src/components/ProjectStatusBoard.jsx
   //   - Data src/lib/projects.js
-  { sectionHeader: 'HELP' },
+  { sectionHeader: 'HELP', audiences: ['sales', 'admin', 'user'] },
   {
     icon: BotMessageSquare,
     label: 'AI Chat',
@@ -836,7 +833,7 @@ export const navItems = [
   // ── ADMIN ───────────────────────────────────────────────────────────────
   // Staff Management, Compliance, Platform Settings — ongoing oversight
   // of an already-running operation (people, checks, config).
-  { sectionHeader: 'ADMIN' },
+  { sectionHeader: 'ADMIN', audiences: ['admin'] },
   {
     icon: Users,
     label: 'Staff Management',
@@ -849,6 +846,26 @@ export const navItems = [
       { label: 'Accounts', path: '/admin', exact: true },
       { label: 'Submissions', path: '/staff/responses' },
       { label: 'Permissions', path: '/admin/permissions' },
+    ],
+  },
+  // Conversations — GHL inbox hub. Three children:
+  //   - Notify   (blast composer — same page, hosted at /conversations/notify)
+  //   - Families (inbox filtered to contacts tagged "nexgen parent")
+  //   - Staff    (inbox filtered to contacts tagged "staff")
+  // The tag-first filter is intentional: parents + staff get worked in
+  // GHL first, then earn their way into NexGenOS by being tagged. Tag
+  // strings here must match FamilyNotifyPage's PRESETS — the Staff/
+  // Families inboxes display the same audience the Notify page blasts.
+  // Moved to ADMIN 2026-12-08: Roman wants external-comms oversight to
+  // live alongside Staff Management + Compliance, not with daily ops.
+  {
+    icon: Inbox,
+    label: 'Conversations',
+    permissionKey: 'nav_families',
+    children: [
+      { label: 'Notify',   path: '/conversations/notify' },
+      { label: 'Families', path: '/conversations/families' },
+      { label: 'Staff',    path: '/conversations/staff' },
     ],
   },
   // Training Compliance — renamed from "Compliance" and flattened to a
@@ -899,7 +916,9 @@ export const navItems = [
   // saw its children). If any one of them needs its own access scope in
   // the future, wire ChildItem to check permission keys AND add a
   // corresponding seed row in role_permissions.
-  { sectionHeader: 'FOUNDER' },
+  // FOUNDER not in Roman's 2026-12-08 bucket list — assumed admin-only
+  // (S.A.N.D. / Officers / Finance are founder/admin surfaces). Confirm.
+  { sectionHeader: 'FOUNDER', audiences: ['admin'] },
   {
     icon: ShieldCheck,
     label: 'S.A.N.D.',

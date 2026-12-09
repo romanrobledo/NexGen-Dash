@@ -372,16 +372,30 @@ export default function Sidebar({ collapsed = false, onToggle, mobileOpen = fals
   const { isVisibleToAudience } = useAudience()
 
   // Filter nav items by user permissions AND the active audience view.
-  // Separators + section headers always pass through; the next pass
-  // drops orphaned section headers (ones with no visible items under
-  // them) so a tagged audience doesn't see dangling "AVATARS" labels.
-  const permFiltered = navItems.filter((item) => {
-    if (item.separator || item.sectionHeader) return true
-    if (!isVisibleToAudience(item)) return false
-    if (!item.permissionKey) return true
-    if (!staff) return true
-    return hasPermission(item.permissionKey)
-  })
+  //
+  // Audience inheritance: a `sectionHeader` entry with `audiences: [...]`
+  // propagates that visibility to every item under it, up to the next
+  // header. Items can still carry their own `audiences` to override the
+  // section's bucket (rare — only when one item in a sales-only section
+  // should still show for admin, for example). The orphan-header pass
+  // below drops section headers whose entire section got filtered out,
+  // so a tagged audience doesn't see dangling labels.
+  const permFiltered = []
+  let sectionAudiences = null
+  for (const item of navItems) {
+    if (item.separator) { permFiltered.push(item); continue }
+    if (item.sectionHeader) {
+      sectionAudiences = item.audiences || null
+      permFiltered.push(item)
+      continue
+    }
+    const effective = item.audiences
+      ? item
+      : (sectionAudiences ? { ...item, audiences: sectionAudiences } : item)
+    if (!isVisibleToAudience(effective)) continue
+    if (item.permissionKey && staff && !hasPermission(item.permissionKey)) continue
+    permFiltered.push(item)
+  }
 
   // Drop section headers whose entire section is empty under the
   // current audience. A header is empty when the next non-separator
