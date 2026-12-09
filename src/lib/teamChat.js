@@ -168,6 +168,26 @@ export async function listReactionsForMessages(messageIds) {
   return data || []
 }
 
+// ── Search ───────────────────────────────────────────────────────────────────
+
+/**
+ * Full-text search across every message in rooms the current user is a
+ * member of. Powered by the generated body_tsv column + GIN index on
+ * team_chat_messages (see migration team_chat_search). Ordered by
+ * rank then recency. The RPC enforces room membership — do not try
+ * to filter client-side.
+ */
+export async function searchMessages(query, { limit = 30 } = {}) {
+  const q = (query || '').trim()
+  if (!q) return []
+  const { data, error } = await supabase.rpc('search_my_chat_messages', {
+    p_query: q,
+    p_limit: limit,
+  })
+  if (error) throw error
+  return data || []
+}
+
 export async function toggleReaction(messageId, emoji, userId) {
   // One row per (message, user, emoji) — tap the same emoji twice to
   // remove it. We look up any existing row first to pick insert vs

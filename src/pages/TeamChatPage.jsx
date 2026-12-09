@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useViewMode } from '../contexts/ViewModeContext'
 import { useTeamChatRooms, useTeamChatMessages } from '../hooks/useTeamChat'
 import { useKeyboardInsetSync } from '../hooks/useKeyboardInsetSync'
+import { useChatSearch } from '../hooks/useChatSearch'
 import { listChatableStaff, getOrCreateDm, createChannel } from '../lib/teamChat'
 
 // Quick-reaction emojis shown in the long-press / tap action sheet.
@@ -62,6 +63,13 @@ export default function TeamChatPage() {
     return r
   }, [rooms, filter, search])
 
+  // Lookup for the mobile search-results list so each message result can
+  // show the room it came from. Rebuilt whenever rooms change.
+  const roomsById = useMemo(
+    () => new Map(rooms.map(r => [r.id, r])),
+    [rooms]
+  )
+
   const selected = rooms.find(r => r.id === selectedRoomId) || null
 
   async function handleNewDm(staffId) {
@@ -112,6 +120,7 @@ export default function TeamChatPage() {
         setModal={setModal}
         handleNewDm={handleNewDm}
         handleNewChannel={handleNewChannel}
+        allRoomsById={roomsById}
       />
     )
   }
@@ -300,7 +309,15 @@ function MobileRoomListView({
   search, setSearch, filter, setFilter,
   onSelect, onNewDm, onNewChannel,
   modal, setModal, handleNewDm, handleNewChannel,
+  allRoomsById,
 }) {
+  // When the user types a query, also search message bodies across all
+  // their rooms (full-text, GIN-indexed, ranked). Results render as a
+  // second section below the room matches. useChatSearch debounces and
+  // de-stales internally.
+  const { results: messageMatches, loading: searching } = useChatSearch(search)
+  const hasSearch = search.trim().length > 0
+
   return (
     <div className="-m-4">
       {/* Compact header */}
@@ -372,6 +389,37 @@ function MobileRoomListView({
             onClick={() => onSelect(r.id)}
           />
         ))}
+
+        {/* Message search results — only when the user is typing a query.
+            Each row shows the match + which room it's from. Tapping
+            opens the room. */}
+        {hasSearch && (
+          <div className="border-t border-gray-100">
+            <div className="px-4 pt-3 pb-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider inline-flex items-center gap-2">
+              Messages
+              {searching && <Loader2 className="w-3 h-3 animate-spin text-gray-300" />}
+              {!searching && (
+                <span className="text-gray-300">
+                  · {messageMatches.length} {messageMatches.length === 1 ? 'match' : 'matches'}
+                </span>
+              )}
+            </div>
+            {!searching && messageMatches.length === 0 && (
+              <div className="px-4 py-3 text-xs text-gray-400">
+                No messages match "{search}".
+              </div>
+            )}
+            {messageMatches.map((r) => (
+              <SearchHitRow
+                key={r.message_id}
+                hit={r}
+                room={allRoomsById?.get(r.room_id)}
+                query={search}
+                onClick={() => onSelect(r.room_id)}
+              />
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Modals */}
@@ -382,6 +430,48 @@ function MobileRoomListView({
         <NewChannelModal onClose={() => setModal(null)} onCreate={handleNewChannel} />
       )}
     </div>
+  )
+}
+
+// Single search-result row for the mobile message-search section.
+function SearchHitRow({ hit, room, query, onClick }) {
+  const dateLabel = fmtRelative(hit.created_at)
+  const roomLabel = room?.display_name || hit.room_name || 'Room'
+  const roomIcon  = (hit.room_kind || room?.kind) === 'channel' ? '#' : '@'
+  return (
+    <button
+      onClick={onClick}
+      className="w-full text-left px-4 py-2.5 border-b border-gray-50 hover:bg-gray-50 flex items-start gap-2.5"
+    >
+      <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold flex items-center justify-center shrink-0">
+        {initialsOf(hit.sender_name)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-[11px]">
+          <span className="font-semibold text-gray-800 truncate">{hit.sender_name || 'Unknown'}</span>
+          <span className="text-gray-300">·</span>
+          <span className="text-gray-500 truncate">{roomIcon}{roomLabel}</span>
+          <span className="ml-auto text-[10px] text-gray-400 shrink-0">{dateLabel}</span>
+        </div>
+        <div className="text-xs text-gray-700 mt-0.5 line-clamp-2">
+          {highlightMatch(hit.body, query)}
+        </div>
+      </div>
+    </button>
+  )
+}
+
+// Highlight every case-insensitive substring match of `q` in `text` with a
+// soft yellow background. Keeps the surrounding text intact.
+function highlightMatch(text, q) {
+  if (!text || !q) return text
+  const needle = q.trim()
+  if (!needle) return text
+  const parts = text.split(new RegExp(`(${needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'ig'))
+  return parts.map((p, i) =>
+    p.toLowerCase() === needle.toLowerCase()
+      ? <mark key={i} className="bg-yellow-100 text-gray-900 rounded px-0.5">{p}</mark>
+      : <span key={i}>{p}</span>
   )
 }
 
