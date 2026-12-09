@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   listMyRooms, listMessages, listRoomMembers,
   sendMessage, markRoomRead,
+  listReactionsForMessages, toggleReaction,
 } from '../lib/teamChat'
 
 /**
@@ -72,15 +73,16 @@ export function useTeamChatRooms() {
  * parses mentions server-side; the Realtime event closes the loop so no
  * optimistic patching is needed.
  */
-export function useTeamChatMessages(roomId) {
+export function useTeamChatMessages(roomId, currentUserId) {
   const [messages, setMessages] = useState([])
+  const [reactions, setReactions] = useState([])
   const [loading, setLoading]   = useState(false)
   const [error, setError]       = useState(null)
   const [sending, setSending]   = useState(false)
   const [members, setMembers]   = useState([])
 
   const fetchAll = useCallback(async () => {
-    if (!roomId) { setMessages([]); setMembers([]); return }
+    if (!roomId) { setMessages([]); setMembers([]); setReactions([]); return }
     try {
       setError(null); setLoading(true)
       const [msgs, mems] = await Promise.all([
@@ -89,6 +91,10 @@ export function useTeamChatMessages(roomId) {
       ])
       setMessages(msgs)
       setMembers(mems)
+      const rxns = msgs.length > 0
+        ? await listReactionsForMessages(msgs.map(m => m.id))
+        : []
+      setReactions(rxns)
       // Mark read AFTER the fetch so the server's last_read_at bump
       // reflects the newest message we just displayed.
       markRoomRead(roomId)
@@ -99,9 +105,7 @@ export function useTeamChatMessages(roomId) {
 
   useEffect(() => { fetchAll() }, [fetchAll])
 
-  // Realtime: append new messages for THIS room only. Subscribing with a
-  // filter at the channel level means we don't get hit by sibling-room
-  // traffic in the handler.
+  // Realtime: append new messages + reaction updates for THIS room.
   useEffect(() => {
     if (!roomId) return
     const ch = supabase
@@ -109,14 +113,16 @@ export function useTeamChatMessages(roomId) {
       .on('postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'team_chat_messages', filter: `room_id=eq.${roomId}` },
           async (payload) => {
-            // Fetch the full row with sender join — the raw payload lacks
-            // the embedded staff row. Cheaper than re-fetching all
-            // messages when a single row arrives.
             const { data } = await supabase
               .from('team_chat_messages')
               .select(`
-                id, room_id, sender_id, body, attachments, created_at, edited_at, deleted_at,
-                sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+                id, room_id, sender_id, body, attachments, reply_to_id,
+                created_at, edited_at, deleted_at,
+                sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name),
+                reply_to:team_chat_messages!reply_to_id (
+                  id, body, sender_id, deleted_at,
+                  sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+                )
               `)
               .eq('id', payload.new.id)
               .single()
@@ -125,21 +131,74 @@ export function useTeamChatMessages(roomId) {
               markRoomRead(roomId)
             }
           })
+      // Reactions: INSERT and DELETE both need to patch the local
+      // reaction list. We can't filter server-side on room_id for
+      // reactions (the table has no room_id column), so we accept all
+      // INSERT/DELETE events and let the client scope by message_id.
+      .on('postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'team_chat_reactions' },
+          (payload) => {
+            setReactions(prev =>
+              prev.some(r => r.id === payload.new.id) ? prev : [...prev, payload.new]
+            )
+          })
+      .on('postgres_changes',
+          { event: 'DELETE', schema: 'public', table: 'team_chat_reactions' },
+          (payload) => {
+            setReactions(prev => prev.filter(r => r.id !== payload.old.id))
+          })
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   }, [roomId])
 
-  const send = useCallback(async (body) => {
+  const send = useCallback(async (body, { replyToId = null } = {}) => {
     if (!roomId || !body?.trim()) return { ok: false, error: 'body required' }
     setSending(true)
     try {
-      await sendMessage(roomId, body)
-      // Realtime will append — no local patch needed.
+      await sendMessage(roomId, body, { replyToId })
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e.message }
     } finally { setSending(false) }
   }, [roomId])
 
-  return { messages, members, loading, error, sending, send, refetch: fetchAll }
+  const react = useCallback(async (messageId, emoji) => {
+    if (!currentUserId) return { ok: false, error: 'no user' }
+    try {
+      // Optimistic flip — realtime delivers the authoritative state.
+      const existing = reactions.find(r =>
+        r.message_id === messageId && r.user_id === currentUserId && r.emoji === emoji
+      )
+      if (existing) {
+        setReactions(prev => prev.filter(r => r.id !== existing.id))
+      } else {
+        setReactions(prev => [...prev, {
+          id: `optimistic-${Date.now()}`,
+          message_id: messageId, user_id: currentUserId, emoji,
+        }])
+      }
+      await toggleReaction(messageId, emoji, currentUserId)
+      return { ok: true }
+    } catch (e) {
+      // Realtime will reconcile; still surface the error to the caller.
+      return { ok: false, error: e.message }
+    }
+  }, [reactions, currentUserId])
+
+  // Group reactions by message_id for O(1) lookup in render.
+  const reactionsByMessage = useMemo(() => {
+    const m = new Map()
+    for (const r of reactions) {
+      const arr = m.get(r.message_id) || []
+      arr.push(r)
+      m.set(r.message_id, arr)
+    }
+    return m
+  }, [reactions])
+
+  return {
+    messages, members, loading, error, sending,
+    send, react, reactionsByMessage,
+    refetch: fetchAll,
+  }
 }

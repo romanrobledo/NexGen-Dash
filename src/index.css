@@ -16,10 +16,23 @@ body {
   background-color: #f8fafc;
 }
 
-/* Pages that need the full viewport (mobile chat thread, etc.) can
-   set `document.body.classList.add('hide-mobile-bottom-nav')` to get
-   the tab bar out of the way — e.g. so the composer sits flush with
-   the on-screen keyboard instead of being sandwiched above the nav. */
-body.hide-mobile-bottom-nav nav[aria-label="Bottom navigation"] {
+/* Keyboard-aware mobile chrome.
+   A page that cares about the on-screen keyboard (mobile chat thread,
+   etc.) mounts useKeyboardInsetSync, which watches visualViewport and:
+     - sets --app-height to the currently visible viewport height
+     - toggles `body.keyboard-open` when the keyboard is up
+   The bottom nav then gets out of the way automatically while the
+   keyboard is open and comes back when it's dismissed. */
+body.keyboard-open nav[aria-label="Bottom navigation"] {
   display: none;
+}
+:root {
+  --app-height: 100dvh;
+  /* Height of the fixed MobileBottomNav. Pages that fill the viewport
+     subtract this so their content isn't covered. The `keyboard-open`
+     state flips this to zero since the nav is hidden. */
+  --mobile-nav-h: 64px;
+}
+body.keyboard-open {
+  --mobile-nav-h: 0px;
 }

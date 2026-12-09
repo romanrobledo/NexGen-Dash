@@ -129,8 +129,13 @@ export async function listMessages(roomId, { limit = 100, before = null } = {}) 
   let q = supabase
     .from('team_chat_messages')
     .select(`
-      id, room_id, sender_id, body, attachments, created_at, edited_at, deleted_at,
-      sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+      id, room_id, sender_id, body, attachments, reply_to_id,
+      created_at, edited_at, deleted_at,
+      sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name),
+      reply_to:team_chat_messages!reply_to_id (
+        id, body, sender_id, deleted_at,
+        sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+      )
     `)
     .eq('room_id', roomId)
     .order('created_at', { ascending: false })
@@ -141,13 +146,53 @@ export async function listMessages(roomId, { limit = 100, before = null } = {}) 
   return (data || []).reverse() // oldest-first for UI append
 }
 
-export async function sendMessage(roomId, body) {
+export async function sendMessage(roomId, body, { replyToId = null } = {}) {
   const { data, error } = await supabase.rpc('send_chat_message', {
-    p_room_id: roomId,
-    p_body:    body,
+    p_room_id:     roomId,
+    p_body:        body,
+    p_reply_to_id: replyToId,
   })
   if (error) throw error
   return data // the new message id
+}
+
+// ── Reactions ────────────────────────────────────────────────────────────────
+
+export async function listReactionsForMessages(messageIds) {
+  if (!messageIds || messageIds.length === 0) return []
+  const { data, error } = await supabase
+    .from('team_chat_reactions')
+    .select('id, message_id, user_id, emoji, created_at')
+    .in('message_id', messageIds)
+  if (error) throw error
+  return data || []
+}
+
+export async function toggleReaction(messageId, emoji, userId) {
+  // One row per (message, user, emoji) — tap the same emoji twice to
+  // remove it. We look up any existing row first to pick insert vs
+  // delete; the DB UNIQUE guarantees correctness either way.
+  const { data: existing, error: selErr } = await supabase
+    .from('team_chat_reactions')
+    .select('id')
+    .eq('message_id', messageId)
+    .eq('user_id', userId)
+    .eq('emoji', emoji)
+    .maybeSingle()
+  if (selErr) throw selErr
+  if (existing) {
+    const { error } = await supabase
+      .from('team_chat_reactions')
+      .delete()
+      .eq('id', existing.id)
+    if (error) throw error
+    return { removed: true }
+  }
+  const { error } = await supabase
+    .from('team_chat_reactions')
+    .insert({ message_id: messageId, user_id: userId, emoji })
+  if (error) throw error
+  return { added: true }
 }
 
 export async function markRoomRead(roomId) {

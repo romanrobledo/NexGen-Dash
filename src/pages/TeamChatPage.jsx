@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Hash, MessageCircle, Plus, Search, Send, Loader2, Users as UsersIcon,
-  ChevronLeft, X, AlertCircle, AtSign,
+  ChevronLeft, X, AlertCircle, AtSign, SmilePlus, Reply, Copy, Trash2,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useViewMode } from '../contexts/ViewModeContext'
 import { useTeamChatRooms, useTeamChatMessages } from '../hooks/useTeamChat'
+import { useKeyboardInsetSync } from '../hooks/useKeyboardInsetSync'
 import { listChatableStaff, getOrCreateDm, createChannel } from '../lib/teamChat'
+
+// Quick-reaction emojis shown in the long-press / tap action sheet.
+// Six is the Slack default and fits comfortably on a 375px row.
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅']
+
+// Smile/plus icon in message rows (see MessageBubble) — kept short so
+// consumers can swap without touching the lucide import block.
 
 /**
  * Team Chat — internal staff-to-staff chat with channels + DMs.
@@ -37,14 +45,13 @@ export default function TeamChatPage() {
     }
   }, [rooms, selectedRoomId])
 
-  // When a thread is open on mobile, hide the MobileBottomNav so the
-  // composer sits flush with the on-screen keyboard (iMessage behavior).
-  // The CSS rule is in src/index.css.
-  useEffect(() => {
-    const active = mobileMode && !!selectedRoomId
-    if (active) document.body.classList.add('hide-mobile-bottom-nav')
-    return () => document.body.classList.remove('hide-mobile-bottom-nav')
-  }, [mobileMode, selectedRoomId])
+  // On mobile, keep the layout in sync with the visualViewport so the
+  // composer tracks the on-screen keyboard and the bottom nav gets out
+  // of the way only while the keyboard is up. useKeyboardInsetSync
+  // writes --app-height and toggles body.keyboard-open; the chat
+  // container reads --app-height, and index.css hides the bottom nav
+  // whenever keyboard-open is set.
+  useKeyboardInsetSync(mobileMode && !!selectedRoomId)
 
   const visibleRooms = useMemo(() => {
     let r = rooms
@@ -389,10 +396,16 @@ function MobileRoomListView({
 // scroll region stretches and composer anchors at the bottom.
 
 function MobileThreadView({ room, me, onBack }) {
+  // Height tracks --app-height (visualViewport) MINUS the top toolbar
+  // (56px) and the bottom nav (--mobile-nav-h, defined in index.css).
+  // When the keyboard is open, body.keyboard-open flips --mobile-nav-h
+  // to 0 (the nav is hidden), so the composer lands right at the
+  // keyboard's top edge. When closed, we reserve the nav's 64px so the
+  // composer sits just above it instead of being covered.
   return (
     <div
       className="-m-4 flex flex-col bg-white"
-      style={{ height: 'calc(100dvh - 56px)' }}
+      style={{ height: 'calc(var(--app-height, 100dvh) - 56px - var(--mobile-nav-h, 64px))' }}
     >
       <Thread room={room} me={me} onBack={onBack} />
     </div>
@@ -402,11 +415,19 @@ function MobileThreadView({ room, me, onBack }) {
 // ── Thread ───────────────────────────────────────────────────────────────────
 
 function Thread({ room, me, onBack }) {
-  const { messages, members, loading, error, sending, send } = useTeamChatMessages(room.id)
+  const {
+    messages, members, loading, error, sending,
+    send, react, reactionsByMessage,
+  } = useTeamChatMessages(room.id, me?.id)
   const scrollRef = useRef(null)
   const [draft, setDraft] = useState('')
   const [mentionQuery, setMentionQuery] = useState(null) // null = no popup; string = partial after '@'
   const textareaRef = useRef(null)
+  // When set, composer sends with `reply_to_id` = this message. Cleared
+  // on send or by tapping the X in the reply banner.
+  const [replyingTo, setReplyingTo] = useState(null)
+  // When set, bottom-sheet action menu is open for this message.
+  const [actionSheetFor, setActionSheetFor] = useState(null)
 
   // Auto-scroll on new messages — jump to bottom when the user is already
   // near the bottom, so we don't yank them away mid-read of history.
@@ -421,13 +442,21 @@ function Thread({ room, me, onBack }) {
     e?.preventDefault()
     if (!draft.trim() || sending) return
     const body = draft
+    const replyToId = replyingTo?.id || null
     setDraft('')
     setMentionQuery(null)
-    const r = await send(body)
+    setReplyingTo(null)
+    const r = await send(body, { replyToId })
     if (!r.ok) {
       setDraft(body) // restore so user can retry
+      setReplyingTo(replyingTo)
       alert(`Send failed: ${r.error}`)
     }
+  }
+
+  async function handleQuickReaction(messageId, emoji) {
+    setActionSheetFor(null)
+    await react(messageId, emoji)
   }
 
   function handleKeyDown(e) {
@@ -518,6 +547,10 @@ function Thread({ room, me, onBack }) {
             msg={m}
             mine={m.sender_id === me?.id}
             showSender={i === 0 || messages[i - 1].sender_id !== m.sender_id}
+            reactions={reactionsByMessage.get(m.id) || []}
+            meId={me?.id}
+            onReact={(emoji) => react(m.id, emoji)}
+            onOpenActions={() => setActionSheetFor(m)}
           />
         ))}
       </div>
@@ -529,6 +562,27 @@ function Thread({ room, me, onBack }) {
         className="border-t border-gray-100 bg-white px-3 pt-3 relative"
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
+        {/* Reply banner — shown when the user picks "Reply" from the
+            action sheet. Send includes reply_to_id until cleared. */}
+        {replyingTo && (
+          <div className="mb-2 flex items-start gap-2 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-1.5">
+            <Reply className="w-3.5 h-3.5 text-indigo-500 mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1 text-[11px] leading-tight">
+              <div className="font-bold text-indigo-700">
+                Replying to {replyingTo.sender?.full_name || 'message'}
+              </div>
+              <div className="text-gray-600 truncate">{replyingTo.body}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReplyingTo(null)}
+              className="shrink-0 p-1 rounded hover:bg-indigo-100 text-indigo-500"
+              aria-label="Cancel reply"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
         {mentionMatches.length > 0 && (
           <div className="absolute bottom-full left-3 right-3 mb-1 rounded-lg border border-gray-200 bg-white shadow-lg overflow-hidden z-10">
             <div className="px-3 py-1.5 text-[10px] font-semibold text-gray-500 uppercase tracking-wide bg-gray-50 border-b border-gray-100 inline-flex items-center gap-1">
@@ -569,15 +623,103 @@ function Thread({ room, me, onBack }) {
           </button>
         </form>
       </div>
+
+      {/* Message action sheet — Slack/iMessage style. Opens when the user
+          taps a message. Row of quick emoji reactions on top; Reply / Copy
+          / Delete beneath. */}
+      {actionSheetFor && (
+        <MessageActionSheet
+          msg={actionSheetFor}
+          mine={actionSheetFor.sender_id === me?.id}
+          onClose={() => setActionSheetFor(null)}
+          onReact={(emoji) => handleQuickReaction(actionSheetFor.id, emoji)}
+          onReply={() => { setReplyingTo(actionSheetFor); setActionSheetFor(null); textareaRef.current?.focus() }}
+          onCopy={() => { navigator.clipboard?.writeText(actionSheetFor.body || ''); setActionSheetFor(null) }}
+        />
+      )}
     </>
+  )
+}
+
+// ── MessageActionSheet ──────────────────────────────────────────────────────
+
+function MessageActionSheet({ msg, mine, onClose, onReact, onReply, onCopy }) {
+  return (
+    <>
+      <div
+        className="fixed inset-0 bg-black/40 z-40"
+        onClick={onClose}
+      />
+      <div
+        className="fixed left-0 right-0 bottom-0 z-50 bg-white rounded-t-2xl shadow-2xl p-3"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
+        {/* Quick-reactions row */}
+        <div className="flex items-center justify-around py-2 mb-2 bg-gray-50 rounded-xl">
+          {QUICK_REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              onClick={() => onReact(emoji)}
+              className="w-11 h-11 rounded-full hover:bg-white active:bg-white active:scale-95 text-2xl inline-flex items-center justify-center transition-transform"
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+        {/* Message preview */}
+        <div className="mb-2 px-2 py-1.5 bg-gray-50 rounded-lg">
+          <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+            {msg.sender?.full_name || 'Message'}
+          </div>
+          <div className="text-xs text-gray-700 line-clamp-2">{msg.body}</div>
+        </div>
+        {/* Actions */}
+        <SheetAction icon={Reply}  label="Reply"  onClick={onReply} />
+        <SheetAction icon={Copy}   label="Copy"   onClick={onCopy} />
+        {mine && <SheetAction icon={Trash2} label="Delete" tone="danger" onClick={onClose} disabled note="coming soon" />}
+        <button
+          onClick={onClose}
+          className="w-full mt-2 h-11 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700"
+        >
+          Cancel
+        </button>
+      </div>
+    </>
+  )
+}
+
+function SheetAction({ icon: Icon, label, onClick, tone = 'default', disabled, note }) {
+  const color = tone === 'danger' ? 'text-rose-600' : 'text-gray-900'
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className={`w-full flex items-center gap-3 px-3 h-11 rounded-xl text-sm font-semibold ${color} hover:bg-gray-50 disabled:opacity-40`}
+    >
+      <Icon className="w-4 h-4" />
+      {label}
+      {note && <span className="ml-auto text-[10px] font-normal text-gray-400">{note}</span>}
+    </button>
   )
 }
 
 // ── MessageBubble ────────────────────────────────────────────────────────────
 
-function MessageBubble({ msg, mine, showSender }) {
+function MessageBubble({ msg, mine, showSender, reactions, meId, onReact, onOpenActions }) {
   const senderName = msg.sender?.full_name || 'Unknown'
   const deleted    = !!msg.deleted_at
+  // Group reactions by emoji → count + whether I'm in it
+  const grouped = useMemo(() => {
+    const m = new Map()
+    for (const r of reactions || []) {
+      const e = m.get(r.emoji) || { count: 0, mine: false }
+      e.count += 1
+      if (r.user_id === meId) e.mine = true
+      m.set(r.emoji, e)
+    }
+    return [...m.entries()]
+  }, [reactions, meId])
+
   return (
     <div className={`flex items-start gap-2 ${mine ? 'flex-row-reverse' : ''}`}>
       {showSender ? (
@@ -594,15 +736,63 @@ function MessageBubble({ msg, mine, showSender }) {
             <span className="ml-1.5 text-gray-400">{fmtTime(msg.created_at)}</span>
           </div>
         )}
-        <div className={`
-          px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words
-          ${mine
-            ? 'bg-indigo-600 text-white rounded-br-sm'
-            : 'bg-gray-100 text-gray-900 rounded-bl-sm'}
-          ${deleted ? 'italic opacity-60' : ''}
-        `}>
+        {/* If this message is itself a reply, show a tiny quote block
+            above the bubble — Slack-style. Faded when the parent was
+            deleted. We also guard on reply_to_id because PostgREST's
+            embedded join returns an empty-looking object (not null) for
+            rows with a NULL FK, which would otherwise render the chip. */}
+        {msg.reply_to_id && msg.reply_to && (
+          <div className={`mb-1 max-w-full ${mine ? 'self-end' : 'self-start'}`}>
+            <div className={`
+              rounded-lg border-l-2 pl-2 pr-2 py-1 text-[11px] leading-tight
+              ${mine ? 'border-indigo-300 bg-indigo-50/60 text-indigo-900'
+                     : 'border-gray-300 bg-gray-50 text-gray-700'}
+            `}>
+              <div className="font-bold">
+                {msg.reply_to.sender?.full_name || 'Message'}
+              </div>
+              <div className={`truncate ${msg.reply_to.deleted_at ? 'italic opacity-60' : ''}`}>
+                {msg.reply_to.deleted_at ? '(deleted)' : (msg.reply_to.body || '').slice(0, 140)}
+              </div>
+            </div>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={onOpenActions}
+          className={`text-left px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words
+            ${mine
+              ? 'bg-indigo-600 text-white rounded-br-sm'
+              : 'bg-gray-100 text-gray-900 rounded-bl-sm'}
+            ${deleted ? 'italic opacity-60' : ''}
+            active:brightness-95 transition
+          `}
+        >
           {deleted ? '(message deleted)' : renderBodyWithMentions(msg.body)}
-        </div>
+        </button>
+
+        {/* Reaction chips. Tapping one toggles my participation; the row
+            of chips sits flush under the bubble on the sender's side. */}
+        {grouped.length > 0 && (
+          <div className={`mt-1 flex flex-wrap gap-1 ${mine ? 'justify-end' : 'justify-start'}`}>
+            {grouped.map(([emoji, { count, mine: iReacted }]) => (
+              <button
+                key={emoji}
+                onClick={() => onReact(emoji)}
+                className={`
+                  inline-flex items-center gap-1 h-6 px-2 rounded-full text-[11px] font-bold
+                  border transition-colors
+                  ${iReacted
+                    ? 'bg-indigo-50 border-indigo-300 text-indigo-700'
+                    : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}
+                `}
+              >
+                <span className="text-sm leading-none">{emoji}</span>
+                <span className="tabular-nums">{count}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
