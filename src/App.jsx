@@ -85,6 +85,7 @@ import PulsePage from './pages/PulsePage'
 import CapacityPage from './pages/CapacityPage'
 import CapacityRoomPage from './pages/CapacityRoomPage'
 import FacilityMapPage from './pages/FacilityMapPage'
+import StaffSchedulingPage from './pages/StaffSchedulingPage'
 import RosterPage from './pages/RosterPage'
 import BooksAccountsPage from './pages/BooksAccountsPage'
 import BooksTransactionsPage from './pages/BooksTransactionsPage'
@@ -382,6 +383,11 @@ function App() {
                 <Route path="/trainings/view/:stepId" element={<TrainingsViewerPage />} />
                 <Route path="/trainings/:category" element={<TrainingCategoryPage />} />
                 <Route path="/trainings/:category/:subcategory" element={<TrainingCategoryPage />} />
+                <Route path="/staff-scheduling" element={
+                  <ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}>
+                    <StaffSchedulingPage />
+                  </ProtectedRoute>
+                } />
                 <Route path="/admin" element={
                   <ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}>
                     <AdminPanelPage />
