@@ -155,8 +155,8 @@ function AppShell({ children }) {
 function App() {
   return (
     <ViewModeProvider>
-     <AudienceProvider>
       <AuthProvider>
+       <AudienceProvider>
         <Routes>
         {/* Public route — Login */}
         <Route path="/login" element={<LoginPage />} />
@@ -424,8 +424,8 @@ function App() {
           </ProtectedRoute>
         } />
         </Routes>
+       </AudienceProvider>
       </AuthProvider>
-     </AudienceProvider>
     </ViewModeProvider>
   )
 }

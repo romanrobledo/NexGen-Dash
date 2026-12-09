@@ -264,16 +264,18 @@ function NavItem({ item, collapsed }) {
 }
 
 /**
- * AudienceToggle — four role-style views Roman can preview without having
- * multiple accounts. Default 'dev' sees everything; the other three
- * filter the sidebar to items tagged with `audiences: ['...']` in
- * navItems.js. See src/contexts/AudienceContext.jsx for semantics.
+ * AudienceToggle — four role-style views Roman can preview without
+ * having multiple accounts. Only rendered for users whose staff.role
+ * maps to `dev` (per AudienceContext.roleToAudience). Non-dev users
+ * get their audience auto-selected and see no toggle.
  *
  * Expanded: horizontal strip of four small pills.
  * Collapsed: single letter button that cycles through the four modes.
  */
 function AudienceToggle({ collapsed }) {
-  const { audience, setAudience } = useAudience()
+  const { audience, setAudience, canSwitchAudience } = useAudience()
+
+  if (!canSwitchAudience) return null
 
   if (collapsed) {
     const next = () => {

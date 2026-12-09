@@ -23,9 +23,24 @@ import { supabase } from './supabase'
  * rooms with no messages fall to the bottom by created_at.
  */
 export async function listMyRooms() {
-  // Pull memberships + room metadata in one round-trip. Supabase's embedded
-  // select follows the FK, so each row carries its room + the current
-  // member's last_read_at.
+  // Resolve my staff.id FIRST — the RLS SELECT policy on
+  // team_chat_room_members returns ALL members of any room I'm in (so
+  // DM counterpart lookups further down this function can work). Without
+  // a `staff_id = me` filter the memberships query returns one row per
+  // member, and a 2-person DM would then appear twice in the sidebar
+  // (2026-12-09 bug).
+  const { data: me, error: meErr } = await supabase
+    .from('staff')
+    .select('id')
+    .eq('auth_user_id', (await supabase.auth.getUser()).data.user?.id)
+    .single()
+  if (meErr) throw meErr
+  const myId = me?.id
+  if (!myId) return []
+
+  // Pull MY memberships + room metadata in one round-trip. Supabase's
+  // embedded select follows the FK, so each row carries its room + my
+  // last_read_at for that room.
   const { data: memberships, error } = await supabase
     .from('team_chat_room_members')
     .select(`
@@ -35,6 +50,7 @@ export async function listMyRooms() {
         id, kind, name, dm_key, created_by, created_at, archived_at
       )
     `)
+    .eq('staff_id', myId)
     .is('room.archived_at', null)
   if (error) throw error
 
@@ -61,13 +77,7 @@ export async function listMyRooms() {
 
   // Unread counts: for each room, count messages with created_at > my
   // last_read_at AND sender_id != me (my own messages don't count as unread).
-  const { data: me } = await supabase
-    .from('staff')
-    .select('id')
-    .eq('auth_user_id', (await supabase.auth.getUser()).data.user?.id)
-    .single()
-  const myId = me?.id
-
+  // myId was resolved at the top of this function.
   const unreadByRoom = {}
   await Promise.all(rooms.map(async r => {
     const { count } = await supabase
