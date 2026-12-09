@@ -848,22 +848,20 @@ export const navItems = [
       { label: 'Permissions', path: '/admin/permissions' },
     ],
   },
-  // Conversations — GHL inbox hub. Three children:
-  //   - Notify   (blast composer — same page, hosted at /conversations/notify)
-  //   - Families (inbox filtered to contacts tagged "nexgen parent")
-  //   - Staff    (inbox filtered to contacts tagged "staff")
-  // The tag-first filter is intentional: parents + staff get worked in
-  // GHL first, then earn their way into NexGenOS by being tagged. Tag
-  // strings here must match FamilyNotifyPage's PRESETS — the Staff/
-  // Families inboxes display the same audience the Notify page blasts.
-  // Moved to ADMIN 2026-12-08: Roman wants external-comms oversight to
-  // live alongside Staff Management + Compliance, not with daily ops.
+  // Notify — bulk SMS to a GHL audience. Two children, each pre-scoped
+  // to a specific tag so the composer opens already locked to its
+  // audience (no picker to misclick). Tag strings must match
+  // FamilyNotifyPage's PRESETS — change one, change the other.
+  //   - Families → blasts contacts tagged "nexgen parent"
+  //   - Staff    → blasts contacts tagged "staff"
+  // The old standalone "Notify" child (free-form audience picker) was
+  // removed 2026-12-09 — the route stays wired in App.jsx for any
+  // bookmarks but no sidebar entry points at it anymore.
   {
-    icon: Inbox,
-    label: 'Conversations',
+    icon: Megaphone,
+    label: 'Notify',
     permissionKey: 'nav_families',
     children: [
-      { label: 'Notify',   path: '/conversations/notify' },
       { label: 'Families', path: '/conversations/families' },
       { label: 'Staff',    path: '/conversations/staff' },
     ],

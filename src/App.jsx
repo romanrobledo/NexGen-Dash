@@ -225,14 +225,18 @@ function App() {
                 <Route path="/families/contacts" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><GhlContactsPage /></ProtectedRoute>} />
                 <Route path="/families/contacts/:id" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><GhlContactDetailPage /></ProtectedRoute>} />
                 <Route path="/families/:id" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><FamilyDetailPage /></ProtectedRoute>} />
-                {/* Conversations — tag-scoped inboxes. The GHL tag
-                    strings below MUST match the ones used by the Notify
-                    page audiences (src/pages/FamilyNotifyPage.jsx
-                    PRESETS) — change one, change the other, or the
-                    inbox view will show the wrong contacts. */}
+                {/* Notify (menu formerly called Conversations). Two
+                    audience-scoped Notify pages — each drops you into
+                    the composer with the audience locked. The free-form
+                    /conversations/notify entry point (with the full
+                    Staff/Enrolled/Custom picker) stays wired for any
+                    bookmarks that predate the 2026-12-09 split, but no
+                    sidebar entry points at it anymore. GhlConversationsPage
+                    remains at /families/conversations for reading past
+                    threads if ever needed. */}
                 <Route path="/conversations/notify"   element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><FamilyNotifyPage /></ProtectedRoute>} />
-                <Route path="/conversations/families" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><GhlConversationsPage audienceTag="nexgen parent" audienceLabel="Families" /></ProtectedRoute>} />
-                <Route path="/conversations/staff"    element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><GhlConversationsPage audienceTag="staff" audienceLabel="Staff" /></ProtectedRoute>} />
+                <Route path="/conversations/families" element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><FamilyNotifyPage lockedPreset="enrolled" /></ProtectedRoute>} />
+                <Route path="/conversations/staff"    element={<ProtectedRoute requiredRole={BOOKS_ADMIN_ROLES}><FamilyNotifyPage lockedPreset="staff" /></ProtectedRoute>} />
                 {/* Team Chat — internal staff-to-staff channels + DMs.
                     Any authenticated staff can use it; sidebar is gated
                     on `nav_team_chat`. Data model lives in

@@ -28,11 +28,21 @@ const PRESETS = {
   enrolled: { id: 'enrolled', label: 'Enrolled Parents', tag: 'nexgen parent', icon: Baby,       tone: 'emerald' },
 }
 
-export default function FamilyNotifyPage() {
+/**
+ * Props:
+ *   lockedPreset — optional 'staff' | 'enrolled'. When set, the audience
+ *     is forced to that preset and the Staff/Enrolled/Custom toggle is
+ *     hidden. Used by /conversations/families and /conversations/staff
+ *     so each sidebar entry drops you into a page already scoped to its
+ *     audience. Unset (undefined) keeps the full chooser for the
+ *     free-form /conversations/notify entry point (still wired for
+ *     bookmark compatibility).
+ */
+export default function FamilyNotifyPage({ lockedPreset }) {
   const { staff } = useAuth()
   const admin = isBooksAdmin(staff)
 
-  const [preset, setPreset] = useState('enrolled')
+  const [preset, setPreset] = useState(lockedPreset || 'enrolled')
   const [customTag, setCustomTag] = useState('')
   const [search, setSearch] = useState('')
 
@@ -94,19 +104,30 @@ export default function FamilyNotifyPage() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 space-y-5">
-      {/* Header — Notify moved under Conversations on 2026-11-18, so no
-          breadcrumb back-link to Families; sidebar provides the context. */}
+      {/* Header. When `lockedPreset` is set (Notify → Families or
+          Notify → Staff sidebar entries), reflect the audience in the
+          H1 so the page states its scope up front. */}
       <div>
         <h1 className="text-2xl font-bold text-gray-900 tracking-tight flex items-center gap-2">
           <Megaphone className="w-6 h-6 text-blue-600" />
-          Notify
+          {lockedPreset === 'staff' ? 'Notify Staff'
+            : lockedPreset === 'enrolled' ? 'Notify Families'
+            : 'Notify'}
         </h1>
         <p className="text-sm text-gray-500 mt-1">
-          Bulk SMS a GHL audience. We fan out one webhook per contact with a staggered delay, GHL waits per its instance then sends. Carriers see one SMS every N seconds instead of a burst.
+          {lockedPreset === 'staff'
+            ? <>Bulk SMS every contact tagged <code className="px-1 py-0.5 rounded bg-gray-100">staff</code> in GHL. We fan out one webhook per contact with a staggered delay so carriers see one SMS every N seconds instead of a burst.</>
+            : lockedPreset === 'enrolled'
+            ? <>Bulk SMS every contact tagged <code className="px-1 py-0.5 rounded bg-gray-100">nexgen parent</code> in GHL. We fan out one webhook per contact with a staggered delay so carriers see one SMS every N seconds instead of a burst.</>
+            : 'Bulk SMS a GHL audience. We fan out one webhook per contact with a staggered delay, GHL waits per its instance then sends. Carriers see one SMS every N seconds instead of a burst.'}
         </p>
       </div>
 
-      {/* Audience toggle — Staff | Enrolled Parents | Custom */}
+      {/* Audience toggle — Staff | Enrolled Parents | Custom.
+          Hidden when a `lockedPreset` prop forces the audience (sidebar
+          now routes Families/Staff to pre-scoped pages, so the picker
+          would just be noise there). */}
+      {!lockedPreset && (
       <section className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-3">
         <div className="text-xs font-semibold uppercase tracking-wide text-gray-600">Audience</div>
 
@@ -141,6 +162,7 @@ export default function FamilyNotifyPage() {
           </p>
         )}
       </section>
+      )}
 
       {/* Recipients preview — read-only, just shows who'll be hit */}
       {activeTag && (
