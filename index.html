@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <!--
       interactive-widget=resizes-content tells iOS Safari 16.4+/Chrome to
       SHRINK the layout viewport (not just visual) when the on-screen
@@ -15,6 +16,22 @@
     -->
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>NexGen - Child Care Center</title>
+
+    <!-- PWA: enables Add-to-Home-Screen as a real standalone app.
+         Once installed from Safari (Share → Add to Home Screen), launching
+         from the home-screen icon runs in standalone mode: no URL bar, no
+         tabs, no iOS Safari form accessory toolbar. Looks and feels like a
+         native iPhone app.
+         black-translucent status-bar style lets the chat extend behind the
+         status bar; the page then pads with env(safe-area-inset-top) so
+         the header isn't hidden. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="NexGen" />
+    <meta name="theme-color" content="#4f46e5" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800&family=DM+Mono:wght@400;500;700&display=swap" rel="stylesheet">

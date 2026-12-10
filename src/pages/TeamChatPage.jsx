@@ -501,20 +501,16 @@ function MobileThreadView({ room, me, onBack }) {
   // keyboard top with no visualViewport math — no composer drift, no
   // gap below.
   //
-  // Scroll is locked on the body while the thread is mounted so iOS's
-  // rubber-band scroll can't accidentally scroll the page underneath
-  // when the user swipes inside the thread — this is what makes
-  // scrolling feel "backwards" (the body scrolls instead of the list).
+  // Scroll lock: `overflow: hidden` on the body is enough to kill the
+  // background rubber-band without also pinning body position.
+  // body.style.position='fixed' broke taps inside the composer when
+  // the app ran in iOS standalone mode (home-screen PWA) because the
+  // reflow interacted badly with iOS's keyboard-capture layer.
   useEffect(() => {
     const prevOverflow = document.body.style.overflow
-    const prevPosition = document.body.style.position
     document.body.style.overflow = 'hidden'
-    document.body.style.position = 'fixed'
-    document.body.style.width = '100%'
     return () => {
       document.body.style.overflow = prevOverflow
-      document.body.style.position = prevPosition
-      document.body.style.width = ''
     }
   }, [])
 
@@ -531,6 +527,13 @@ function MobileThreadView({ room, me, onBack }) {
         // true top of the visible area with the true visible height.
         top: 'var(--vvt, 0px)',
         height: 'var(--vvh, 100dvh)',
+        // Safe-area insets: in iOS standalone (home-screen PWA) mode
+        // with viewport-fit=cover, the viewport extends behind the
+        // status bar at the top and the home indicator at the bottom.
+        // Padding the container keeps the header + composer inside the
+        // visible area. In Safari (non-standalone), these insets are
+        // 0, so no visible change there.
+        paddingTop: 'env(safe-area-inset-top)',
       }}
     >
       <Thread room={room} me={me} onBack={onBack} />
