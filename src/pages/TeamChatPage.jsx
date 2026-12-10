@@ -554,15 +554,58 @@ function Thread({ room, me, onBack }) {
   const [replyingTo, setReplyingTo] = useState(null)
   // When set, bottom-sheet action menu is open for this message.
   const [actionSheetFor, setActionSheetFor] = useState(null)
+  // Flip to true once we've forced a jump-to-bottom on the first batch
+  // of messages. Prevents "stuck halfway up the thread" when opening a
+  // DM with history — user always lands at the newest message.
+  const didInitialScrollRef = useRef(false)
 
-  // Auto-scroll on new messages — jump to bottom when the user is already
-  // near the bottom, so we don't yank them away mid-read of history.
+  // Auto-scroll logic.
+  //   1. First render of a non-empty thread → jump to the bottom
+  //      (opening a chat should land on the newest message, like
+  //      iMessage / Slack).
+  //   2. Subsequent message updates → jump only if the user is already
+  //      near the bottom, so we don't yank them away mid-read of
+  //      history.
   useEffect(() => {
     const el = scrollRef.current
-    if (!el) return
+    if (!el || messages.length === 0) return
+    if (!didInitialScrollRef.current) {
+      el.scrollTop = el.scrollHeight
+      didInitialScrollRef.current = true
+      return
+    }
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 200
     if (nearBottom) el.scrollTop = el.scrollHeight
   }, [messages])
+
+  // Reset the "initial scroll" flag when the room changes so switching
+  // rooms also drops us at the newest message.
+  useEffect(() => {
+    didInitialScrollRef.current = false
+  }, [room.id])
+
+  // When the scroll region itself resizes smaller — which is what
+  // happens when the iOS keyboard opens (viewport shrinks, flex row
+  // shrinks) — re-pin the scroll to the bottom. Without this, focusing
+  // the composer leaves the newest message hidden behind the composer:
+  // the list didn't move, but the visible area did.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let prevH = el.clientHeight
+    const ro = new ResizeObserver(() => {
+      const h = el.clientHeight
+      if (h < prevH) {
+        // Shrink → scroll to bottom so the newest message stays
+        // visible. We leave growth alone so the user's scroll
+        // position is preserved if the keyboard dismisses.
+        el.scrollTop = el.scrollHeight
+      }
+      prevH = h
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   async function handleSend(e) {
     e?.preventDefault()

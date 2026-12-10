@@ -156,6 +156,31 @@ export async function sendMessage(roomId, body, { replyToId = null } = {}) {
   return data // the new message id
 }
 
+/**
+ * Fetch one message by id with the same embed shape listMessages uses.
+ * Called right after sendMessage so the Thread can append the newly-sent
+ * row optimistically instead of waiting for the realtime echo (which can
+ * lag or, on a flaky connection, never arrive — that's what was causing
+ * sent messages not to appear until a manual refresh).
+ */
+export async function getMessageById(messageId) {
+  const { data, error } = await supabase
+    .from('team_chat_messages')
+    .select(`
+      id, room_id, sender_id, body, attachments, reply_to_id,
+      created_at, edited_at, deleted_at,
+      sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name),
+      reply_to:team_chat_messages!reply_to_id (
+        id, body, sender_id, deleted_at,
+        sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
+      )
+    `)
+    .eq('id', messageId)
+    .single()
+  if (error) throw error
+  return data
+}
+
 // ── Reactions ────────────────────────────────────────────────────────────────
 
 export async function listReactionsForMessages(messageIds) {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   listMyRooms, listMessages, listRoomMembers,
-  sendMessage, markRoomRead,
+  sendMessage, markRoomRead, getMessageById,
   listReactionsForMessages, toggleReaction,
 } from '../lib/teamChat'
 
@@ -113,21 +113,13 @@ export function useTeamChatMessages(roomId, currentUserId) {
       .on('postgres_changes',
           { event: 'INSERT', schema: 'public', table: 'team_chat_messages', filter: `room_id=eq.${roomId}` },
           async (payload) => {
-            const { data } = await supabase
-              .from('team_chat_messages')
-              .select(`
-                id, room_id, sender_id, body, attachments, reply_to_id,
-                created_at, edited_at, deleted_at,
-                sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name),
-                reply_to:team_chat_messages!reply_to_id (
-                  id, body, sender_id, deleted_at,
-                  sender:staff!team_chat_messages_sender_id_fkey (id, first_name, last_name, full_name)
-                )
-              `)
-              .eq('id', payload.new.id)
-              .single()
+            // Skip the refetch if we've already appended this message
+            // optimistically from send() — realtime shouldn't double it.
+            const data = await getMessageById(payload.new.id).catch(() => null)
             if (data) {
-              setMessages(prev => [...prev, data])
+              setMessages(prev =>
+                prev.some(m => m.id === data.id) ? prev : [...prev, data]
+              )
               markRoomRead(roomId)
             }
           })
@@ -155,7 +147,22 @@ export function useTeamChatMessages(roomId, currentUserId) {
     if (!roomId || !body?.trim()) return { ok: false, error: 'body required' }
     setSending(true)
     try {
-      await sendMessage(roomId, body, { replyToId })
+      const newId = await sendMessage(roomId, body, { replyToId })
+      // Fetch + append immediately so the UI doesn't depend on realtime
+      // to echo the message back (realtime can lag or silently fail on a
+      // flaky connection — that was causing sent messages not to appear
+      // until a manual refresh). Realtime still fires but is deduped by
+      // id in the INSERT handler above.
+      if (newId) {
+        try {
+          const row = await getMessageById(newId)
+          if (row) {
+            setMessages(prev =>
+              prev.some(m => m.id === row.id) ? prev : [...prev, row]
+            )
+          }
+        } catch { /* realtime will deliver it eventually if this fails */ }
+      }
       return { ok: true }
     } catch (e) {
       return { ok: false, error: e.message }
