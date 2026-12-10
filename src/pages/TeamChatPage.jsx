@@ -492,14 +492,14 @@ function highlightMatch(text, q) {
 
 function MobileThreadView({ room, me, onBack }) {
   // FULL-BLEED chat — covers the TopToolbar ("Good Evening, Robyn")
-  // entirely like iMessage / Slack / WhatsApp. This eliminates any
-  // chance of a gap appearing between the top greeting bar and the
-  // thread header: the chat IS the top. The thread's own back button
-  // (ChevronLeft) is how the user gets back to the room list.
+  // entirely like iMessage / Slack / WhatsApp. The thread's own back
+  // button (ChevronLeft) is how the user gets back to the room list.
   //
-  // Height tracks the visualViewport (--vvh) so the composer lands
-  // exactly at the keyboard's top edge on iOS Safari. --mobile-nav-h
-  // flips to 0 when the keyboard opens so we reclaim its 64px.
+  // With interactive-widget=resizes-content in the viewport meta,
+  // 100dvh and position:fixed already respect the on-screen keyboard
+  // on iOS 16.4+ / Chrome / Android, so the composer anchors to the
+  // keyboard top with no visualViewport math — no composer drift, no
+  // gap below.
   //
   // Scroll is locked on the body while the thread is mounted so iOS's
   // rubber-band scroll can't accidentally scroll the page underneath
@@ -520,9 +520,17 @@ function MobileThreadView({ room, me, onBack }) {
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-50 flex flex-col bg-white"
+      className="fixed inset-x-0 z-50 flex flex-col bg-white"
       style={{
-        height: 'calc(var(--vvh, 100dvh) - var(--mobile-nav-h, 64px))',
+        // Belt-and-suspenders. `interactive-widget=resizes-content` makes
+        // modern iOS/Chrome shrink 100dvh when the keyboard opens; --vvh
+        // / --vvt (from useKeyboardInsetSync) cover older iOS where the
+        // layout viewport doesn't resize and iOS can also scroll the
+        // page to center the focused input, offsetting the visual
+        // viewport. Using both means the container always sits at the
+        // true top of the visible area with the true visible height.
+        top: 'var(--vvt, 0px)',
+        height: 'var(--vvh, 100dvh)',
       }}
     >
       <Thread room={room} me={me} onBack={onBack} />
@@ -628,8 +636,11 @@ function Thread({ room, me, onBack }) {
     <>
       {/* Header. Bumped vertical padding and the gap between the title
           row and the "N members" sub-row so the two don't crowd each
-          other on mobile — Roman specifically called this out. */}
-      <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-3 bg-gray-50">
+          other on mobile — Roman specifically called this out.
+          shrink-0 so the header can't be squeezed by the flex-1 scroll
+          region when the viewport shrinks (keyboard open on a short
+          device). */}
+      <div className="shrink-0 px-4 py-3 border-b border-gray-100 flex items-center gap-3 bg-gray-50">
         <button onClick={onBack} className="md:hidden p-1 rounded hover:bg-gray-200 text-gray-600">
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -652,7 +663,7 @@ function Thread({ room, me, onBack }) {
           declares vertical-only panning so iOS stops guessing. */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto overscroll-contain touch-pan-y p-4 space-y-3 bg-white"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 space-y-3 bg-white"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
         {loading && (
@@ -684,11 +695,12 @@ function Thread({ room, me, onBack }) {
         ))}
       </div>
 
-      {/* Composer. Bottom padding max()'s the usual p-3 with the iOS
-          home-indicator safe-area inset so the send button isn't
-          clipped on devices with a bottom indicator. */}
+      {/* Composer. shrink-0 so it stays visible no matter how small
+          the viewport gets (keyboard open). Bottom padding max()'s the
+          usual p-3 with the iOS home-indicator safe-area inset so the
+          send button isn't clipped on devices with a bottom indicator. */}
       <div
-        className="border-t border-gray-100 bg-white px-3 pt-3 relative"
+        className="shrink-0 border-t border-gray-100 bg-white px-3 pt-3 relative"
         style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
         {/* Reply banner — shown when the user picks "Reply" from the

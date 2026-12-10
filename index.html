@@ -3,7 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <!--
+      interactive-widget=resizes-content tells iOS Safari 16.4+/Chrome to
+      SHRINK the layout viewport (not just visual) when the on-screen
+      keyboard opens. That makes 100dvh / position:fixed / bottom:0 just
+      work: the composer naturally sits above the keyboard with no
+      visualViewport math or JS layout tracking. The old default
+      (resizes-visual) is what caused the chat UI to drift off-screen
+      when the textarea was focused.
+      maximum-scale=1 still prevents iOS's auto-zoom on <16px inputs.
+    -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>NexGen - Child Care Center</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
