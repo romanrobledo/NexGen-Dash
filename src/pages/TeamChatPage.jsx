@@ -491,21 +491,38 @@ function highlightMatch(text, q) {
 // scroll region stretches and composer anchors at the bottom.
 
 function MobileThreadView({ room, me, onBack }) {
-  // Pinned to the *visual* viewport so the composer always sits at the
-  // keyboard's top edge instead of floating in the middle. iOS Safari's
-  // `position: fixed; bottom: 0` anchors to the LAYOUT viewport (behind
-  // the keyboard), so we use top + height instead:
-  //   top    = 56 (top toolbar) + vvt (any scroll iOS did to show the input)
-  //   height = vvh (visualViewport.height) - 56 - mobile-nav-h
-  //            (nav-h is 64 with keyboard closed, 0 with it open)
-  // Everything inside flows normally; the composer is the last child,
-  // so it lands exactly at the visualViewport bottom edge.
+  // FULL-BLEED chat — covers the TopToolbar ("Good Evening, Robyn")
+  // entirely like iMessage / Slack / WhatsApp. This eliminates any
+  // chance of a gap appearing between the top greeting bar and the
+  // thread header: the chat IS the top. The thread's own back button
+  // (ChevronLeft) is how the user gets back to the room list.
+  //
+  // Height tracks the visualViewport (--vvh) so the composer lands
+  // exactly at the keyboard's top edge on iOS Safari. --mobile-nav-h
+  // flips to 0 when the keyboard opens so we reclaim its 64px.
+  //
+  // Scroll is locked on the body while the thread is mounted so iOS's
+  // rubber-band scroll can't accidentally scroll the page underneath
+  // when the user swipes inside the thread — this is what makes
+  // scrolling feel "backwards" (the body scrolls instead of the list).
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow
+    const prevPosition = document.body.style.position
+    document.body.style.overflow = 'hidden'
+    document.body.style.position = 'fixed'
+    document.body.style.width = '100%'
+    return () => {
+      document.body.style.overflow = prevOverflow
+      document.body.style.position = prevPosition
+      document.body.style.width = ''
+    }
+  }, [])
+
   return (
     <div
-      className="fixed inset-x-0 z-40 flex flex-col bg-white"
+      className="fixed inset-x-0 top-0 z-50 flex flex-col bg-white"
       style={{
-        top: 'calc(56px + var(--vvt, 0px))',
-        height: 'calc(var(--vvh, 100dvh) - 56px - var(--mobile-nav-h, 64px))',
+        height: 'calc(var(--vvh, 100dvh) - var(--mobile-nav-h, 64px))',
       }}
     >
       <Thread room={room} me={me} onBack={onBack} />
@@ -609,24 +626,35 @@ function Thread({ room, me, onBack }) {
 
   return (
     <>
-      {/* Header */}
-      <div className="px-4 py-2.5 border-b border-gray-100 flex items-center gap-3 bg-gray-50">
+      {/* Header. Bumped vertical padding and the gap between the title
+          row and the "N members" sub-row so the two don't crowd each
+          other on mobile — Roman specifically called this out. */}
+      <div className="px-4 py-3 border-b border-gray-100 flex items-center gap-3 bg-gray-50">
         <button onClick={onBack} className="md:hidden p-1 rounded hover:bg-gray-200 text-gray-600">
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-5 h-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-semibold text-gray-900 truncate inline-flex items-center gap-1.5">
+          <div className="text-base font-semibold text-gray-900 truncate inline-flex items-center gap-2">
             {room.kind === 'channel' ? <Hash className="w-4 h-4 text-gray-400" /> : <MessageCircle className="w-4 h-4 text-gray-400" />}
             {title}
           </div>
-          <div className="text-[11px] text-gray-500 inline-flex items-center gap-1 mt-0.5">
-            <UsersIcon className="w-3 h-3" /> {members.length} {members.length === 1 ? 'member' : 'members'}
+          <div className="text-xs text-gray-500 inline-flex items-center gap-1.5 mt-1">
+            <UsersIcon className="w-3.5 h-3.5" /> {members.length} {members.length === 1 ? 'member' : 'members'}
           </div>
         </div>
       </div>
 
-      {/* Scroll region */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-white">
+      {/* Scroll region. `overscroll-contain` tells iOS Safari to stop
+          the scroll at the list boundary instead of bubbling it up to
+          the (fixed) body — without this, swiping inside a list that's
+          already at the top/bottom scrolls the page behind the thread,
+          which reads as "scrolling backwards" to the user. `touch-pan-y`
+          declares vertical-only panning so iOS stops guessing. */}
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto overscroll-contain touch-pan-y p-4 space-y-3 bg-white"
+        style={{ WebkitOverflowScrolling: 'touch' }}
+      >
         {loading && (
           <div className="text-center text-sm text-gray-500 inline-flex items-center justify-center gap-2 w-full py-10">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading…
@@ -718,6 +746,16 @@ function Thread({ room, me, onBack }) {
           <button
             type="submit"
             disabled={!draft.trim() || sending}
+            // Prevent the textarea from blurring when the user taps
+            // the button. On iOS Safari, blur-before-click causes the
+            // keyboard-dismiss animation to shift the button between
+            // touchstart and touchend — iOS then decides the tap
+            // missed, the click never fires, and the user has to tap
+            // AGAIN to actually send. onPointerDown + preventDefault
+            // keeps focus in the textarea so the keyboard stays open,
+            // the button doesn't move, and the first tap sends.
+            onPointerDown={e => e.preventDefault()}
+            onClick={handleSend}
             className="shrink-0 p-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
