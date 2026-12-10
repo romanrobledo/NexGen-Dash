@@ -14,6 +14,22 @@ body {
   margin: 0;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background-color: #f8fafc;
+  /* iOS Safari sees any horizontal overflow as a hint to let the page
+     scale, which sometimes triggers subtle zoom even with maximum-scale
+     set. Lock it. */
+  overflow-x: hidden;
+}
+
+/* iOS Safari auto-zooms into any input/textarea/select whose font-size
+   is below 16px when the user focuses it. That reads as the whole page
+   "zooming in" and knocks the layout out of alignment. Force all form
+   fields on touch-pointer devices to at least 16px so the OS leaves us
+   alone. Visual sizing (text-sm, etc.) still styles the LABEL around
+   the field; this only touches the input's own text. */
+@media (pointer: coarse) {
+  input, textarea, select {
+    font-size: 16px !important;
+  }
 }
 
 /* Keyboard-aware mobile chrome.

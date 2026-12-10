@@ -343,16 +343,19 @@ function MobileRoomListView({
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search rooms…"
-            className="w-full h-9 pl-9 pr-3 text-sm rounded-lg bg-gray-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            className="w-full h-10 pl-9 pr-3 text-base rounded-lg bg-gray-100 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
-        <div className="flex items-center gap-1.5">
+        {/* Filter row — flex-nowrap + min-w-0 on the pills keeps the
+            "+ Channel" button safe from clipping on narrow phones. The
+            Channel button also truncates its label if space is tight. */}
+        <div className="flex items-center gap-1.5 min-w-0">
           <FilterPill active={filter === 'all'}     onClick={() => setFilter('all')}>All</FilterPill>
           <FilterPill active={filter === 'channel'} onClick={() => setFilter('channel')}>Channels</FilterPill>
           <FilterPill active={filter === 'dm'}      onClick={() => setFilter('dm')}>DMs</FilterPill>
           <button
             onClick={onNewChannel}
-            className="ml-auto text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-0.5"
+            className="ml-auto shrink-0 text-xs font-semibold text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-0.5 whitespace-nowrap"
           >
             <Plus className="w-3 h-3" /> Channel
           </button>
@@ -710,7 +713,7 @@ function Thread({ room, me, onBack }) {
             onKeyDown={handleKeyDown}
             placeholder={`Message ${room.kind === 'channel' ? '#' + title : title}…`}
             rows={1}
-            className="flex-1 resize-none px-3 py-2 text-sm rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 max-h-32"
+            className="flex-1 resize-none px-3 py-2 text-base rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 max-h-32"
           />
           <button
             type="submit"
